@@ -57,7 +57,8 @@ export async function completeOnboarding(page: Page) {
 }
 
 /** App alerts, excluding Next.js's hidden route announcer (also role=alert). */
-export const appAlert = (page: Page) => page.locator('[role="alert"]:not(#__next-route-announcer__)');
+export const appAlert = (page: Page) =>
+  page.locator('[role="alert"]:not(#__next-route-announcer__)');
 
 /** Fails on any WCAG 2.2 A/AA violation detected by axe. */
 export async function expectAccessible(page: Page) {

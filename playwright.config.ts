@@ -13,7 +13,12 @@ export default defineConfig({
   forbidOnly: !!process.env.CI,
   retries: process.env.CI ? 1 : 0,
   reporter: process.env.CI ? [["github"], ["html", { open: "never" }]] : "list",
-  use: { baseURL, trace: "retain-on-failure", locale: "es-AR", timezoneId: "America/Argentina/Cordoba" },
+  use: {
+    baseURL,
+    trace: "retain-on-failure",
+    locale: "es-AR",
+    timezoneId: "America/Argentina/Cordoba",
+  },
   projects: [
     { name: "iphone", use: { ...devices["iPhone 15"] } },
     { name: "desktop", use: { ...devices["Desktop Chrome"] } },

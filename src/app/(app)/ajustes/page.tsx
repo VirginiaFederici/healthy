@@ -20,9 +20,7 @@ export default async function SettingsPage({
   return (
     <>
       <h1 className="text-2xl font-bold">{t.settings.title}</h1>
-      {guardado ? (
-        <Alert kind="success">{t.settings.profileSaved}</Alert>
-      ) : null}
+      {guardado ? <Alert kind="success">{t.settings.profileSaved}</Alert> : null}
       <p className="text-sm text-stone-700">{user.email}</p>
       <ul className="flex flex-col gap-2">
         <li>

@@ -19,7 +19,9 @@ beforeAll(async () => {
   b = await createTestUser("rls-b");
 
   // User A creates one row in every user-writable table.
-  const { error: pErr } = await a.client.from("profiles").insert({ user_id: a.id, display_name: "A" });
+  const { error: pErr } = await a.client
+    .from("profiles")
+    .insert({ user_id: a.id, display_name: "A" });
   expect(pErr).toBeNull();
   const { error: tErr } = await a.client.from("targets").insert({
     user_id: a.id,
@@ -80,7 +82,10 @@ beforeAll(async () => {
   ids.photoPath = `${a.id}/${randomUUID()}.jpg`;
   const { error: upErr } = await a.client.storage
     .from("meal-photos")
-    .upload(ids.photoPath, new Blob([new Uint8Array([0xff, 0xd8, 0xff, 0xd9])], { type: "image/jpeg" }));
+    .upload(
+      ids.photoPath,
+      new Blob([new Uint8Array([0xff, 0xd8, 0xff, 0xd9])], { type: "image/jpeg" }),
+    );
   expect(upErr).toBeNull();
 });
 
@@ -113,13 +118,20 @@ describe("SEC-02 other users' rows cannot be changed", () => {
       .eq("id", ids.meal!)
       .select();
     expect(data).toEqual([]);
-    const { data: still } = await a.client.from("meals").select("note").eq("id", ids.meal!).single();
+    const { data: still } = await a.client
+      .from("meals")
+      .select("note")
+      .eq("id", ids.meal!)
+      .single();
     expect(still?.note).toBeNull();
   });
 
   it("B's delete of A's measurement affects nothing", async () => {
     await b.client.from("body_measurements").delete().eq("id", ids.measurement!);
-    const { data } = await a.client.from("body_measurements").select("id").eq("id", ids.measurement!);
+    const { data } = await a.client
+      .from("body_measurements")
+      .select("id")
+      .eq("id", ids.measurement!);
     expect(data).toHaveLength(1);
   });
 
@@ -174,7 +186,10 @@ describe("SEC-03 photos are private", () => {
   it("B cannot upload into A's folder", async () => {
     const { error } = await b.client.storage
       .from("meal-photos")
-      .upload(`${a.id}/${randomUUID()}.jpg`, new Blob([new Uint8Array([1])], { type: "image/jpeg" }));
+      .upload(
+        `${a.id}/${randomUUID()}.jpg`,
+        new Blob([new Uint8Array([1])], { type: "image/jpeg" }),
+      );
     expect(error).not.toBeNull();
   });
 
@@ -198,23 +213,28 @@ describe("SEC-03 photos are private", () => {
 
   it("rejects uploads over 5 MB (SEC-07 size limit)", async () => {
     const big = new Blob([new Uint8Array(5 * 1024 * 1024 + 1)], { type: "image/jpeg" });
-    const { error } = await a.client.storage.from("meal-photos").upload(`${a.id}/${randomUUID()}.jpg`, big);
+    const { error } = await a.client.storage
+      .from("meal-photos")
+      .upload(`${a.id}/${randomUUID()}.jpg`, big);
     expect(error).not.toBeNull();
   });
 });
 
 describe("SEC-04 server-only tables cannot be written by users", () => {
-  it.each(["ai_usage", "ai_estimates", "imports"] as const)("A cannot insert into %s", async (table) => {
-    const row =
-      table === "ai_usage"
-        ? { user_id: a.id, feature: "photo_estimate" as const, model: "x", local_date: today }
-        : table === "ai_estimates"
-          ? { user_id: a.id, model: "x", status: "ok" as const }
-          : { user_id: a.id, kind: "apple_health" as const };
-    // @ts-expect-error -- row shape differs per table; we only care that it is rejected
-    const { error } = await a.client.from(table).insert(row);
-    expect(error).not.toBeNull();
-  });
+  it.each(["ai_usage", "ai_estimates", "imports"] as const)(
+    "A cannot insert into %s",
+    async (table) => {
+      const row =
+        table === "ai_usage"
+          ? { user_id: a.id, feature: "photo_estimate" as const, model: "x", local_date: today }
+          : table === "ai_estimates"
+            ? { user_id: a.id, model: "x", status: "ok" as const }
+            : { user_id: a.id, kind: "apple_health" as const };
+      // @ts-expect-error -- row shape differs per table; we only care that it is rejected
+      const { error } = await a.client.from(table).insert(row);
+      expect(error).not.toBeNull();
+    },
+  );
 
   it("A cannot delete their own ai_usage rows (would reset the rate limit)", async () => {
     await admin()

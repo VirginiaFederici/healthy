@@ -20,11 +20,17 @@ test.describe("Accounts (E2E-AUTH)", () => {
 
     // Computed targets for the example profile
     await expect(page.getByText("Recomendados por Nutri")).toBeVisible();
-    await expect(page.getByRole("group", { name: "Proteína (g)" }).first().getByLabel("mínimo")).toHaveValue("100");
+    await expect(
+      page.getByRole("group", { name: "Proteína (g)" }).first().getByLabel("mínimo"),
+    ).toHaveValue("100");
     await expectAccessible(page);
 
     // Edit a target
-    await page.getByRole("group", { name: "Proteína (g)" }).first().getByLabel("máximo").fill("130");
+    await page
+      .getByRole("group", { name: "Proteína (g)" })
+      .first()
+      .getByLabel("máximo")
+      .fill("130");
     await page.getByRole("button", { name: "Guardar" }).click();
     await expect(page.getByText("Guardamos tus objetivos.")).toBeVisible();
     await page.reload();

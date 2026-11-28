@@ -6,3 +6,5 @@ test-results
 supabase/.temp
 src/lib/supabase/database.types.ts
 package-lock.json
+supabase/config.jsonc
+supabase/templates
