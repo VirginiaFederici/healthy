@@ -11,10 +11,10 @@ export function midpoint(r: LowHigh): number {
 }
 
 export function sumRanges(values: readonly LowHigh[]): LowHigh {
-  return values.reduce<LowHigh>(
-    (acc, v) => ({ low: acc.low + v.low, high: acc.high + v.high }),
-    { low: 0, high: 0 },
-  );
+  return values.reduce<LowHigh>((acc, v) => ({ low: acc.low + v.low, high: acc.high + v.high }), {
+    low: 0,
+    high: 0,
+  });
 }
 
 export function scaleRange(r: LowHigh, factor: number): LowHigh {

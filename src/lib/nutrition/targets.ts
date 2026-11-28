@@ -83,7 +83,10 @@ export const LOW_PROTEIN_MEAL_G = 20;
 const KCAL_PER_G = { protein: 4, carbs: 4, fat: 9 } as const;
 
 export class TargetInputError extends Error {
-  constructor(public readonly field: keyof TargetInputs, message: string) {
+  constructor(
+    public readonly field: keyof TargetInputs,
+    message: string,
+  ) {
     super(message);
     this.name = "TargetInputError";
   }

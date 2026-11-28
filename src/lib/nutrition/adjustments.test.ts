@@ -25,7 +25,10 @@ describe("suggestAdjustment", () => {
       [2, 61.1],
       [0, 61.0],
     ]);
-    expect(suggestAdjustment(w, [], TODAY)).toEqual({ kind: "add_half_starch", weightChangeKg: -1.2 });
+    expect(suggestAdjustment(w, [], TODAY)).toEqual({
+      kind: "add_half_starch",
+      weightChangeKg: -1.2,
+    });
   });
 
   it("does not react to exactly -1 kg", () => {
@@ -74,7 +77,10 @@ describe("suggestAdjustment", () => {
       [0, 63],
     ]);
     const oldWaist = series([[60, 74]]);
-    expect(suggestAdjustment(w, oldWaist, TODAY)).toEqual({ kind: "measure_waist", weightChangeKg: 1 });
+    expect(suggestAdjustment(w, oldWaist, TODAY)).toEqual({
+      kind: "measure_waist",
+      weightChangeKg: 1,
+    });
   });
 
   it("averages noisy days instead of using a single weigh-in", () => {
