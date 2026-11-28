@@ -58,6 +58,7 @@ jobs:
             echo "NEXT_PUBLIC_SITE_URL=http://localhost:3000"
             echo "MAILPIT_URL=$MAILPIT_URL"
             echo "ANTHROPIC_MODEL=claude-opus-5-5"
+            echo "AI_PROVIDER=mock"
           } > .env.local
 
       - name: Check generated DB types are up to date
