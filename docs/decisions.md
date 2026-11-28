@@ -1,0 +1,135 @@
+# Decisions log
+
+Each entry: what we decided, why, and who approved it. "PO" = product owner.
+Newest last. If a decision changes, add a new entry that supersedes the old one.
+
+## D-001 · Ask for birth year in onboarding (2026-11-28, PO approved)
+
+The calorie formula needs age. We ask for the **birth year** (not the full date of birth) and
+compute age as `current year - birth year`. Less personal data, and a one-year error changes
+resting energy by only ~5 kcal. Nutri is for adults only: under 18 is rejected.
+
+## D-002 · Evidence-based defaults; the user's edits always win (2026-11-28, PO approved)
+
+The PO asked for every recommendation to be **medically and scientifically grounded**, with the
+explicit constraint **"no quiero subir de peso"**. So:
+
+- The app suggests defaults computed from published evidence (D-003 to D-006).
+- The user can edit any target. Edited targets are kept (`targets.source = 'user'`) even when the
+  profile changes; "Volver a los valores recomendados" recomputes them.
+- When protein goes above 2.2 g/kg we show a gentle note (no added benefit in studies), but we
+  don't block it.
+
+## D-003 · Calories: maintenance, Mifflin-St Jeor × activity, shown as ±5 % (2026-11-28)
+
+- Resting energy: **Mifflin-St Jeor** (1990), the most accurate predictive equation in healthy
+  adults in the ADA evidence review (Frankenfield et al., 2005).
+- Non-gym days: multiply by a physical activity level (PAL) chosen from the user's usual
+  **daily steps**, using the IOM 2005 activity bands (sedentary < 1.4, low active 1.4–1.59,
+  active 1.6–1.89). Our values: < 5k steps 1.3 · 5–8k 1.45 · 8–12k 1.6 · > 12k 1.75.
+- Gym days: add the net cost of the session, `(5 MET − 1) × kg × hours` (resistance training is
+  ~5 METs in the Compendium of Physical Activities, Ainsworth et al., 2011). Default 60 min.
+- Shown as a **±5 % range**: equations are only accurate to ~10 %, so a single number would be
+  false precision. The weight/waist trend (D-007) corrects the estimate over weeks.
+- Pilates/yoga days count as rest days (low intensity; ~120 kcal, inside the ±5 % range).
+
+**Why this matters for "no subir de peso":** weight change is driven by total calories. We keep
+calories at maintenance every day (higher on gym days because she burns more those days), so the
+weekly balance is neutral.
+
+Example profile (35–36 y, 177 cm, 62 kg, 8–12k steps): rest ~2,110–2,340 kcal, gym
+~2,350–2,600 kcal. Very close to the brief's 2,300–2,700.
+
+## D-004 · Protein: 1.6–2.0 g/kg/day, same every day (2026-11-28)
+
+- Morton et al. (2018, meta-analysis of 49 trials): lean-mass gains plateau around **1.6 g/kg**
+  (upper confidence limit ~2.2 g/kg). ISSN position stand (Jäger et al., 2017): 1.4–2.0 g/kg.
+- Per meal: ~0.4 g/kg over 4 meals (Schoenfeld & Aragon, 2018) → 25–35 g per meal.
+- Protein is also the most satiating macronutrient, which helps not to overeat.
+- For 62 kg: **100–125 g/day**. The brief's 110–130 g is fine; 130 g is 2.1 g/kg (no note shown).
+
+## D-005 · Gym vs rest days: carbs absorb the extra energy (2026-11-28, PO approved)
+
+- Fat: 25–35 % of rest-day energy (inside the IOM acceptable range of 20–35 %), **same grams on
+  gym and rest days**.
+- Carbs: whatever energy protein and fat leave. On gym days the extra calories go to carbs
+  (+~60 g for the example profile), on rest days they come down. Protein stays the same.
+- This follows the brief ("don't push low-carb", "raise carbs on gym days") without adding calories
+  beyond what training burns.
+- Result for the example: carbs ~250–305 g rest, ~310–365 g gym (≈ 4–6 g/kg, within sports
+  nutrition guidance for daily training). This is **higher than the brief's 150–250 g**; with
+  2,300–2,700 kcal and 110–130 g protein, 150–250 g of carbs would mean ~45–50 % of calories
+  from fat, above the recommended maximum of 35 %. The user can still edit it.
+
+## D-006 · Fiber 25–35 g/day (2026-11-28)
+
+Product rule; consistent with IOM adequate intake (14 g per 1,000 kcal ≈ 31–35 g here).
+
+## D-007 · Weight and waist screen in Phase 1 (2026-11-28, PO approved)
+
+Added a **Progreso** screen to log weight and waist (one manual entry per day per measure), with
+the monthly adjustment rule from the brief. To avoid reacting to daily noise (water, digestion):
+
+- weight = average of the **last 7 days** vs the average of **21–35 days ago**;
+- "weight drops > 1 kg" → suggest **+½ starch portion**;
+- "weight and waist both rise" = weight > +0.5 kg **and** waist > +1 cm (tape-measure error is
+  ~1 cm) → suggest **−½ starch portion at dinner**;
+- weight rises but there is no waist measurement in the last 2 weeks → ask to measure waist;
+- weight rises and waist doesn't → keep (likely muscle or water).
+
+Progress photos and gym loads move to **Phase 2** (photos of the body are very sensitive data).
+
+## D-008 · Lighthouse no longer has a "PWA" category (2026-11-28, PO approved)
+
+Google removed it in Lighthouse 12 (2024). Replaced by a written installability checklist
+(valid manifest, icons, service worker with offline shell, installs on iPhone and Chrome) in the
+Phase 1 test plan. Lighthouse is still used for **accessibility** and **performance**.
+
+## D-009 · Apple Health export is parsed on the device (2026-11-28, PO approved)
+
+The ZIP is unzipped and read **in the browser, in a background worker**, streaming. Only the
+extracted records (steps, energy, workouts, weight, resting HR, sleep) are sent to the server.
+The raw file never leaves the phone, which removes upload size limits and is more private.
+"Delete raw uploads after processing" is satisfied automatically.
+
+## D-010 · Invite-only sign-up, enforced in the database (2026-11-28, PO approved)
+
+A trigger on `auth.users` rejects any email that doesn't match `private.signup_allowlist`
+(case-insensitive `LIKE` patterns, e.g. `yo@gmail.com` or `%@nutri.test`). The table is not
+reachable through the API. The server also checks it first, only to show a friendly message.
+This replaces the `ALLOWED_SIGNUP_EMAILS` env var proposed earlier: an env var can't stop someone
+calling Supabase directly. To invite someone in production, run in the SQL editor:
+`insert into private.signup_allowlist (pattern, note) values ('email@ejemplo.com', 'invitada');`
+
+## D-011 · Hosting and limits (2026-11-28, PO approved)
+
+- Supabase region: **São Paulo** (closest to Argentina). EU option deferred to Phase 4.
+- Meal photos kept until the user deletes them (they're the accuracy dataset).
+- "¿Qué como?" has its own limit, **20/day**, separate from the 30 photo analyses/day.
+- Free tiers only for now: `*.vercel.app` domain, no custom domain. Emails go through Supabase's
+  built-in sender, which only delivers to the project team's addresses and a few per hour; fine for
+  one invited user. A sending service (e.g. Resend) + domain will be needed before inviting others.
+
+## D-012 · Next.js 16 without Cache Components (2026-11-28)
+
+`create-next-app` enabled `cacheComponents`. Almost every screen is per-user and reads the auth
+cookie, so a prerendered static shell gives little benefit and requires wrapping every session read
+in `<Suspense>`. We turned it off (the default rendering model) to keep the code simpler. Can be
+revisited for performance later.
+
+## D-013 · Zepp import deferred (2026-11-28, PO decision)
+
+The PO will enter that data by hand for now (weight/waist in Progreso, "¿Entrenás hoy?" toggle on
+Hoy). The Zepp CSV parser is out of Phase 1 until there's a real export sample. Phase 3 plan is
+unchanged (Zepp → Apple Health → iOS app).
+
+## D-014 · Small product choices (2026-11-28)
+
+- Decimal **comma** accepted everywhere ("62,5"), as Argentine users type it.
+- Spanish URLs for user-facing pages (`/hoy`, `/progreso`, `/objetivos`, `/ajustes`).
+- Password policy: at least 8 characters with letters and digits (same rule in the app and in
+  Supabase Auth).
+- `ai_usage`, `ai_estimates` and `imports` are written only by the server (secret key). Users can
+  read their own rows but can't insert or delete them, so the daily limit can't be reset by
+  deleting rows.
+- Onboarding shows a note for pregnancy, breastfeeding or medical conditions → check with a doctor.
