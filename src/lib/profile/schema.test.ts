@@ -48,6 +48,16 @@ describe("profileSchema", () => {
     expect(r.error?.issues[0]?.message).toMatch(/mayores de 18/);
   });
 
+  it.each(["12/07/91", "91", "1991-07-12", "abcd", ""])(
+    "asks for only the year when birth year is %j",
+    (input) => {
+      const entries = valid.map(([k, v]): [string, string] => [k, k === "birth_year" ? input : v]);
+      const r = profileSchema(TODAY).safeParse(profileFormToObject(form(entries)));
+      expect(r.success).toBe(false);
+      expect(r.error?.issues[0]?.message).toBe("Escribí solo el año, con 4 números. Ej: 1991");
+    },
+  );
+
   it("rejects weekdays outside 1-7 and invalid time zones fall back to Córdoba", () => {
     const bad = profileSchema(TODAY).safeParse(
       profileFormToObject(form([...valid, ["meatless_weekdays", "9"]])),

@@ -35,11 +35,14 @@ export function profileSchema(today: Date = new Date()) {
       .trim()
       .max(60)
       .transform((s) => s || null),
-    birth_year: z.coerce
-      .number({ error: e.birthYear })
-      .int({ error: e.birthYear })
-      .min(year - MAX_AGE_YEARS, { error: e.birthYear })
-      .max(year - MIN_AGE_YEARS, { error: e.birthYear }),
+    // Format first ("12/07/91" -> "write only the year"), then the age rule.
+    birth_year: z
+      .string({ error: e.birthYear })
+      .trim()
+      .regex(/^\d{4}$/, { error: e.birthYear })
+      .transform(Number)
+      .refine((y) => y >= year - MAX_AGE_YEARS && y <= year, { error: e.birthYear })
+      .refine((y) => y <= year - MIN_AGE_YEARS, { error: e.underAge }),
     sex: z.enum(["female", "male"], { error: e.sex }),
     height_cm: decimal(e.heightCm, 100, 250),
     weight_kg: decimal(e.weightKg, 30, 300),

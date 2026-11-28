@@ -86,7 +86,9 @@ export function ProfileForm({
         <Field
           name="birth_year"
           label={o.birthYear}
+          hint={o.birthYearHint}
           inputMode="numeric"
+          maxLength={4}
           autoComplete="bday-year"
           required
           defaultValue={v("birth_year")}
@@ -107,6 +109,7 @@ export function ProfileForm({
         <Field
           name="height_cm"
           label={o.heightCm}
+          hint={o.heightHint}
           inputMode="decimal"
           required
           defaultValue={v("height_cm")}
@@ -115,6 +118,7 @@ export function ProfileForm({
         <Field
           name="weight_kg"
           label={o.weightKg}
+          hint={o.weightHint}
           inputMode="decimal"
           required
           defaultValue={v("weight_kg")}
