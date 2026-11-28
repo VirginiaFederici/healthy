@@ -55,3 +55,20 @@ Si algo falla, sacá una captura y anotá el número del paso.
 
 - [ ] 20. Con VoiceOver activado, recorré el formulario de ingreso: lee "Email", "Contraseña" y el botón "Ingresar".
 - [ ] 21. En la Mac, recorré **Progreso** solo con la tecla Tab: se ve dónde está el foco y podés guardar una medida.
+
+## M2 · Foto → estimación
+
+> En local, la "IA" es de prueba: siempre devuelve pollo, arroz y ensalada. Para probar con Claude
+> de verdad hace falta tu clave de Anthropic (ver README).
+
+- [ ] 22. En **Hoy** tocá **Subí una foto de tu comida**. Dice "Te quedan 30 análisis hoy."
+- [ ] 23. Sacá o elegí una foto y escribí una nota, ej. "tiene aceite". Tocá **Analizar foto**: aparece "Analizando tu comida…".
+- [ ] 24. Ves "Revisá y corregí" con la confianza, una pregunta para afinar y la lista de alimentos.
+- [ ] 25. Cambiá la cantidad del arroz a 0,5: bajan sus calorías y el total de la comida.
+- [ ] 26. Borrá un alimento y agregá otro con **+ Agregar alimento** (nombre y proteína en "Editar valores").
+- [ ] 27. Guardá: volvés a **Hoy**, ves "Guardamos tu comida.", la comida en la lista y las barras actualizadas.
+- [ ] 28. Cargá a mano (**Cargar a mano**) una cena de solo fideos: aparece el aviso de poca proteína con una sugerencia.
+- [ ] 29. Con el wifi apagado, intentá analizar una foto: aparece "No hay conexión a internet".
+- [ ] 30. Borrá una comida desde **Hoy**: desaparece y las barras bajan.
+- [ ] 31. (Con Claude real) Sacale foto a algo que no sea comida: te avisa y te deja cargarla a mano.
+- [ ] 32. (Con Claude real) Foto de un paquete con la tabla nutricional visible: la confianza debería ser alta y los rangos angostos.

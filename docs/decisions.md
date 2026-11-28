@@ -133,3 +133,46 @@ unchanged (Zepp → Apple Health → iOS app).
   read their own rows but can't insert or delete them, so the daily limit can't be reset by
   deleting rows.
 - Onboarding shows a note for pregnancy, breastfeeding or medical conditions → check with a doctor.
+
+## D-015 · Photo estimate: how we call Claude (2026-11-28)
+
+- One request per photo to `claude-opus-5-5` (from `ANTHROPIC_MODEL`), **only from the server**
+  (`/api/meals/estimate`). The photo goes as base64, the note goes in the user turn inside
+  `<user_note>` tags, and the system prompt says the note is data, not instructions.
+- **Structured outputs** (`output_config.format` from a Zod schema) force the JSON shape; then our
+  own checks (`postProcessEstimate`) reject implausible numbers and fix reversed ranges.
+- `effort: "medium"` (Opus 5.5's default, set explicitly): good balance of accuracy, latency and
+  cost for a single photo. We'll measure with the eval before changing it.
+- **Refusal fallbacks are on** (`fallbacks: "default"`): if a safety classifier wrongly declines a
+  food photo, the API retries on a fallback model inside the same call.
+- Tokens of every call (input, output, cache) go to `ai_usage` with the model that actually
+  answered. The original answer goes to `ai_estimates`; the user's corrections go to `meal_items`
+  (accuracy dataset).
+
+## D-016 · Photo privacy and limits (2026-11-28)
+
+- On the phone: resize to 1568 px max, JPEG 80 %, and **remove every metadata block** (EXIF incl.
+  GPS, XMP, IPTC). Re-encoding through a canvas wasn't enough: Safari adds its own EXIF block, which
+  our e2e test caught, so we also strip APPn segments byte by byte.
+- On the server: max 5 MB, and the real type is checked from the file's first bytes (JPEG/WebP only),
+  never from its name.
+- **Daily limit** counts calls that used tokens (`ai_usage`), per local day. A failed call with no
+  tokens doesn't count. Two simultaneous requests could both pass the check at 29/30; acceptable
+  for now (it would only allow 31). Revisit with per-plan limits in Phase 4.
+
+## D-017 · Editing estimates (2026-11-28)
+
+- Changing the amount ("1" → "0,5") scales all of that item's ranges proportionally.
+- "Editar valores" lets you type a single number per nutrient (stored as low = high).
+- Items the user touched are saved with `source = 'user'`; untouched AI items keep `source = 'ai'`
+  and `ai_item_index`, so the Phase 2 accuracy loop can compare them.
+- Main meals for the < 20 g protein flag: desayuno, almuerzo, merienda and cena (colación is a snack).
+  On meatless days the suggestion lists eggs, Greek yogurt, cottage/ricotta, tofu and legumes.
+- B12: Hoy shows this week's B12-rich servings (Monday to today). Telling meat/fish apart from eggs
+  and dairy needs a new field; it moves to the Phase 2 weekly review.
+
+## D-018 · Fake AI for tests and local development (2026-11-28)
+
+`AI_PROVIDER=mock` returns fixed, realistic estimates (chicken, rice, salad). A note containing
+"no-comida" simulates a non-food photo, and "falla" simulates an AI error. CI and e2e always use it,
+so they **never call the real API**. The app refuses to use the mock on the production deployment.
