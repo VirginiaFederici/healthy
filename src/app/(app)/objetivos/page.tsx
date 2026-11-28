@@ -12,9 +12,9 @@ export const metadata: Metadata = { title: t.targets.title };
 export default async function TargetsPage({
   searchParams,
 }: {
-  searchParams: Promise<{ bienvenida?: string }>;
+  searchParams: Promise<{ bienvenida?: string; guardado?: string }>;
 }) {
-  const { bienvenida } = await searchParams;
+  const { bienvenida, guardado } = await searchParams;
   const { user, profile } = await requireOnboardedUser();
   const supabase = await createClient();
   const { data: row } = await supabase
@@ -27,6 +27,7 @@ export default async function TargetsPage({
     <>
       <h1 className="text-2xl font-bold">{t.targets.title}</h1>
       {bienvenida ? <Alert kind="success">{t.targets.welcome}</Alert> : null}
+      {guardado ? <Alert kind="success">{t.targets.saved}</Alert> : null}
       <p>{t.targets.intro}</p>
       {row ? (
         <>

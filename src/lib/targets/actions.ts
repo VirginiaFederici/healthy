@@ -27,7 +27,7 @@ export async function saveTargets(_prev: FormState, formData: FormData): Promise
     .upsert({ user_id: user.id, ...parsed.data, source: "user" });
   if (error) return { status: "error", message: t.app.genericError, values };
   revalidatePath("/", "layout");
-  return { status: "success", message: t.targets.saved };
+  redirect("/objetivos?guardado=1");
 }
 
 export async function resetTargets(): Promise<void> {
