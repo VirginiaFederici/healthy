@@ -338,7 +338,9 @@ function subscribeDays() {
     const ws = L.weekStart(S.today);
     S.week = S.recent.filter((d) => d.date >= ws);
     S.day = S.recent.find((d) => d.date === S.today) ?? null;
-    if (["hoy", "", "progreso", "objetivos"].includes(route())) render();
+    // Without a profile the days don't show anywhere: skip the redraw, so a tap on the first
+    // screens isn't lost when the page is replaced under the finger.
+    if (S.profile && ["hoy", "", "progreso", "objetivos"].includes(route())) render();
   }, (e) => { flash("error", dbError(e)); render(); });
 }
 
