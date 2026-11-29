@@ -252,3 +252,27 @@ Claude account.
 - Saving profile, targets, a meal, a measurement, a backup or a restore shows a "¡Listo!" modal
   dialog (native `<dialog>`, focus on its button). Small preference changes (favorites, hidden
   ideas) and deletions keep the inline message.
+
+## D-023 · Apple Health import and manual activity, side by side (2026-11-29, PO approved)
+
+- **Both ways, always:** everything Apple Health brings can also be entered by hand (workouts on
+  Hoy, steps/weight/waist in Progreso). What's typed by hand wins: manual steps over imported
+  steps, manual weight over imported weight on the same date, the Pesas/Cardio toggles over
+  logged workouts, and logged workouts over the usual weekdays.
+- **Import (`claude-app/health.js`):** the export.zip is streamed on the device with fflate 0.8.2
+  (loaded from jsDelivr only when importing) and parsed chunk by chunk; only export.xml is read.
+  Kept: last 12 months of steps, active energy, workouts, weight, resting heart rate, sleep.
+  iPhone + Watch overlap is handled by taking the largest source per day (summing would double
+  count). Sleep counts "asleep" stages on the wake-up day. kJ and lb are converted. Re-importing
+  replaces imported values and keeps manual ones (idempotent). A 200k-record test runs in about a
+  second after caching the date formatter.
+- **Workout kinds:** strength → Pesas; cycling → Bici; running → Correr; functional/HIIT/cross
+  training → Funcional; pilates/yoga → suave (no extra energy); walking/hiking → already in steps;
+  everything else → otro cardio (6 METs).
+- **Targets:** a day with logged workouts uses them (cardio energy from real minutes); without,
+  the usual weekdays.
+- **Habits:** from the last 8 weeks (14+ days with data) Nutri proposes the steps band, weights and
+  cardio weekdays (3 of 8 weeks), cardio types and length; nothing changes until "Actualizar mis
+  datos". If targets were edited by hand, only the profile is updated.
+- Fixed while testing: saving a meal used to rewrite the day with only some fields (would have
+  erased workouts and steps); a validation error on a workout reset the chosen type.

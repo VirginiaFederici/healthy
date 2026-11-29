@@ -359,3 +359,12 @@ describe("explainTargets (¿Cómo se calcula?)", () => {
     expect(L.explainTargets({ ...p, height_cm: null }, 2026)).toBeNull();
   });
 });
+
+describe("activity from logged workouts", () => {
+  const p = { gym_weekdays: [1], cardio_weekdays: [] };
+  it("logged workouts beat the usual weekdays; toggles beat both", () => {
+    expect(L.activityFor({ workouts: [{ kind: "correr" }] }, p, 1)).toEqual({ gym: false, cardio: true });
+    expect(L.activityFor({ workouts: [{ kind: "suave" }] }, p, 1)).toEqual({ gym: false, cardio: false });
+    expect(L.activityFor({ workouts: [{ kind: "correr" }], gym: true, cardio: false }, p, 2)).toEqual({ gym: true, cardio: false });
+  });
+});

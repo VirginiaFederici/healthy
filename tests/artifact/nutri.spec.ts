@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import { strToU8, zipSync } from "fflate";
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
 
@@ -16,13 +17,19 @@ async function open(
     const path = new URL(route.request().url()).pathname;
     if (path === "/" || path === "/index.html")
       return route.fulfill({ contentType: "text/html", body: SKELETON });
-    if (["/logic.js", "/ideas.js", "/storage.js"].includes(path))
+    if (["/logic.js", "/ideas.js", "/storage.js", "/health.js"].includes(path))
       return route.fulfill({
         contentType: "text/javascript",
         body: readFileSync(`claude-app${path}`, "utf8"),
       });
     return route.fulfill({ status: 404, body: "" });
   });
+  await page.route("https://cdn.jsdelivr.net/npm/fflate@0.8.2/umd/index.js", (route) =>
+    route.fulfill({
+      contentType: "text/javascript",
+      body: readFileSync("node_modules/fflate/umd/index.js", "utf8"),
+    }),
+  );
   if (withClaude) {
     await page.addInitScript((o) => {
       (window as unknown as { __fakeOptions: unknown }).__fakeOptions = o;
@@ -175,7 +182,7 @@ test("ART-01 onboarding → targets → photo → edit → save → today → pr
   // Progress
   await page.getByRole("link", { name: "Progreso" }).click();
   await page.getByRole("button", { name: "Guardar medida" }).click();
-  await expect(page.getByText("Completá el peso, la cintura o los dos.")).toBeVisible();
+  await expect(page.getByText("Completá el peso, la cintura o los pasos.")).toBeVisible();
   await page.getByLabel("Cintura (cm)").fill("74,5");
   await page.getByRole("button", { name: "Guardar medida" }).click();
   await success(page, "Guardamos tu medida.");
@@ -553,4 +560,153 @@ test("ART-12 no screen shows a stray 'null' or 'undefined'", async ({ page }) =>
   await page.goto(`${BASE}/#objetivos`);
   await page.getByText("¿Cómo se calcula?").click();
   await clean("how it works");
+});
+
+/** A realistic export.zip: 8 weeks of steps, Mon/Thu weights 60 min, Wed bike 50 min, weight, sleep. */
+function healthZip(): Buffer {
+  const lines: string[] = [];
+  const fmt = (d: Date, hh: string) => {
+    const day = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Argentina/Cordoba" }).format(
+      d,
+    );
+    return `${day} ${hh} -0300`;
+  };
+  for (let i = 1; i <= 56; i++) {
+    const d = new Date(Date.now() - i * 86_400_000);
+    const wd = new Intl.DateTimeFormat("en-US", {
+      timeZone: "America/Argentina/Cordoba",
+      weekday: "short",
+    }).format(d);
+    lines.push(
+      `<Record type="HKQuantityTypeIdentifierStepCount" sourceName="iPhone" unit="count" startDate="${fmt(d, "09:00:00")}" endDate="${fmt(d, "20:00:00")}" value="11000"/>`,
+    );
+    lines.push(
+      `<Record type="HKQuantityTypeIdentifierStepCount" sourceName="Watch" unit="count" startDate="${fmt(d, "09:00:00")}" endDate="${fmt(d, "20:00:00")}" value="10500"/>`,
+    );
+    lines.push(
+      `<Record type="HKCategoryTypeIdentifierSleepAnalysis" sourceName="Watch" startDate="${fmt(d, "00:30:00")}" endDate="${fmt(d, "07:30:00")}" value="HKCategoryValueSleepAnalysisAsleepCore"/>`,
+    );
+    if (wd === "Mon" || wd === "Thu")
+      lines.push(
+        `<Workout workoutActivityType="HKWorkoutActivityTypeTraditionalStrengthTraining" duration="60" durationUnit="min" sourceName="Watch" startDate="${fmt(d, "08:00:00")}" endDate="${fmt(d, "09:00:00")}"><WorkoutStatistics type="HKQuantityTypeIdentifierActiveEnergyBurned" sum="250" unit="kcal"/></Workout>`,
+      );
+    if (wd === "Wed")
+      lines.push(
+        `<Workout workoutActivityType="HKWorkoutActivityTypeCycling" duration="50" durationUnit="min" sourceName="Watch" startDate="${fmt(d, "18:00:00")}" endDate="${fmt(d, "18:50:00")}"/>`,
+      );
+    if (i % 7 === 0)
+      lines.push(
+        `<Record type="HKQuantityTypeIdentifierBodyMass" sourceName="Balanza" unit="kg" startDate="${fmt(d, "07:00:00")}" endDate="${fmt(d, "07:00:00")}" value="61.8"/>`,
+      );
+  }
+  const xml = `<?xml version="1.0" encoding="UTF-8"?>\n<!DOCTYPE HealthData [\n<!ATTLIST Record type CDATA #REQUIRED>\n]>\n<HealthData locale="es_AR">\n${lines.join("\n")}\n</HealthData>\n`;
+  return Buffer.from(
+    zipSync({
+      "apple_health_export/export.xml": strToU8(xml),
+      "apple_health_export/export_cda.xml": strToU8("<x/>"),
+    }),
+  );
+}
+
+test("ART-13 Apple Health import: summary, workouts, weights, habit suggestion; re-import adds nothing", async ({
+  page,
+}) => {
+  test.setTimeout(60_000);
+  await open(page);
+  await onboard(page);
+  await page.getByRole("link", { name: "Ajustes" }).click();
+  await page
+    .getByLabel("Elegir export.zip")
+    .setInputFiles({ name: "export.zip", mimeType: "application/zip", buffer: healthZip() });
+  await success(
+    page,
+    /Importamos 56 días de pasos, 24 entrenamientos, 8 pesos y 56 noches de sueño\./,
+  );
+  await expect(
+    page.getByRole("heading", { name: "Tus datos reales de las últimas 8 semanas" }),
+  ).toBeVisible();
+  await expect(page.getByText("Pesas: lunes, jueves.")).toBeVisible();
+  await expect(page.getByText(/^Cardio:/)).toHaveCount(0); // already Wednesday in onboarding
+  await accessible(page);
+
+  // Re-import: idempotent
+  const countWorkouts = () =>
+    page.evaluate(() => {
+      const s = (window as unknown as { __store: Map<string, { workouts?: unknown[] }> }).__store;
+      return [...s.entries()]
+        .filter(([p]) => p.includes("/days/"))
+        .reduce((n, [, d]) => n + (d.workouts?.length ?? 0), 0);
+    });
+  const before = await countWorkouts();
+  await page
+    .getByLabel("Elegir export.zip")
+    .setInputFiles({ name: "export.zip", mimeType: "application/zip", buffer: healthZip() });
+  await success(page, /Importamos/);
+  expect(await countWorkouts()).toBe(before);
+
+  // Accept the suggestion
+  await page.getByRole("button", { name: "Actualizar mis datos" }).click();
+  await success(page, "Actualizamos tus datos y tus objetivos.");
+  await page.goto(`${BASE}/#perfil`);
+  const gym = page.getByRole("group", { name: "¿Qué días hacés pesas o gimnasio?" });
+  await expect(gym.getByRole("checkbox", { name: "Lun" })).toBeChecked();
+  await expect(gym.getByRole("checkbox", { name: "Mar" })).not.toBeChecked();
+
+  // Progress shows the imported week and weights
+  await page.goto(`${BASE}/#progreso`);
+  await expect(page.getByText("Pasos por día: 11.000")).toBeVisible();
+  await expect(page.getByText("Sueño por noche: 7 h")).toBeVisible();
+  await expect(page.getByText(/61,8 kg · Apple Health/).first()).toBeVisible();
+});
+
+test("ART-14 not an Apple Health file → clear error", async ({ page }) => {
+  await open(page);
+  await onboard(page);
+  await page.getByRole("link", { name: "Ajustes" }).click();
+  const zip = Buffer.from(zipSync({ "fotos/a.txt": strToU8("hola") }));
+  await page
+    .getByLabel("Elegir export.zip")
+    .setInputFiles({ name: "export.zip", mimeType: "application/zip", buffer: zip });
+  await expect(page.getByRole("alert")).toContainText("no parece un export de Apple Health");
+});
+
+test("ART-15 manual workouts and steps, and saving a meal keeps the day's workouts", async ({
+  page,
+}) => {
+  await open(page);
+  await onboard(page);
+  await page.getByRole("link", { name: "Hoy" }).click();
+  await page.getByLabel("Qué hiciste").selectOption("correr");
+  await page.getByLabel("Minutos").fill("2");
+  await page.getByRole("button", { name: "Registrar entrenamiento" }).click();
+  await expect(page.getByText("Escribí los minutos, entre 5 y 300.")).toBeVisible();
+  await expect(page.getByLabel("Qué hiciste")).toHaveValue("correr"); // kept after the error
+  await page.getByLabel("Minutos").fill("30");
+  await page.getByRole("button", { name: "Registrar entrenamiento" }).click();
+  await success(page, "Guardamos tu entrenamiento.");
+  await expect(page.getByRole("heading", { name: /Día de cardio/ })).toBeVisible();
+  await expect(page.getByText("Correr · 30 min")).toBeVisible();
+
+  // Saving a meal must not drop the workout
+  await page.goto(`${BASE}/#foto`);
+  await page.getByRole("button", { name: "Cargar a mano" }).click();
+  await page.getByLabel("Alimento 1", { exact: true }).fill("banana");
+  await page.getByLabel("Alimento 1", { exact: true }).blur();
+  await expect(page.getByText("Valores estimados por Claude")).toBeVisible();
+  await page.getByRole("button", { name: "Guardar comida" }).click();
+  await success(page, "Guardamos tu comida.");
+  await expect(page.getByText("Correr · 30 min")).toBeVisible();
+  await accessible(page);
+
+  // Manual steps for yesterday show in the 7-day summary
+  await page.getByRole("link", { name: "Progreso" }).click();
+  const yesterday = await page.evaluate(() => {
+    const d = new Date(Date.now() - 86_400_000);
+    return new Intl.DateTimeFormat("en-CA", { timeZone: "America/Argentina/Cordoba" }).format(d);
+  });
+  await page.getByLabel("Fecha").fill(yesterday);
+  await page.getByLabel("Pasos del día").fill("9.500");
+  await page.getByRole("button", { name: "Guardar medida" }).click();
+  await success(page, "Guardamos tu medida.");
+  await expect(page.getByText("Pasos por día: 9.500")).toBeVisible();
 });

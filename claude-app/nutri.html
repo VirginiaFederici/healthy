@@ -154,6 +154,7 @@ dialog.success button { min-width: 10rem; }
 import * as L from "./logic.js";
 import * as I from "./ideas.js";
 import * as St from "./storage.js";
+import * as H from "./health.js";
 
 // The publish skeleton has no lang attribute; screen readers need it to pronounce Spanish.
 document.documentElement.lang = "es-AR";
@@ -313,13 +314,15 @@ async function boot() {
 
 let daysSubscribed = null;
 function subscribeDays() {
-  const from = L.weekStart(S.today);
+  const from = L.addDays(S.today, -56);
   if (daysSubscribed === from) return;
   daysSubscribed = from;
   refs.days().where("date", ">=", from).onSnapshot((snap) => {
-    S.week = snap.docs.map((d) => d.data());
-    S.day = S.week.find((d) => d.date === S.today) ?? null;
-    if (["hoy", ""].includes(route())) render();
+    S.recent = snap.docs.map((d) => d.data());
+    const ws = L.weekStart(S.today);
+    S.week = S.recent.filter((d) => d.date >= ws);
+    S.day = S.recent.find((d) => d.date === S.today) ?? null;
+    if (["hoy", "", "progreso", "objetivos"].includes(route())) render();
   }, (e) => { flash("error", dbError(e)); render(); });
 }
 
@@ -362,7 +365,7 @@ async function restoreBackup(file) {
   if (!parsed.ok) { viewSettings.restoreError = "Ese archivo no es una copia de seguridad de Nutri, o está dañado."; render(); return; }
   const { profile, days, measurements } = parsed.data;
   try {
-    for (const d of days) await write(() => refs.day(d.date).set({ date: d.date, ...(typeof d.gym === "boolean" ? { gym: d.gym, cardio: !!d.cardio } : { gym_day: d.gym_day ?? null }), meals: d.meals ?? [] }));
+    for (const d of days) await write(() => refs.day(d.date).set({ ...d, meals: d.meals ?? [] }));
     await write(() => refs.measurements().set({ entries: measurements }));
     await write(() => refs.profile().set({ ...profile, updated_at: new Date().toISOString() }));
     S.profile = profile; S.measurements = { entries: measurements };
@@ -538,8 +541,65 @@ function cardioKcal() {
   return L.cardioSessionKcal(p.weight_kg, p.cardio_types ?? [], p.cardio_minutes ?? 45);
 }
 
+/** Cardio energy for today: logged cardio workouts if any, otherwise the usual session. */
+function todayCardioKcal() {
+  const logged = (S.day?.workouts ?? []).filter((w) => H.CARDIO_KINDS.includes(w.kind));
+  if (!logged.length) return cardioKcal();
+  return logged.reduce((sum, w) => sum + H.workoutKcal(w, S.profile.weight_kg), 0);
+}
+
 function todayTargets() {
-  return L.targetsForActivity(S.profile.targets, activityToday(), cardioKcal());
+  return L.targetsForActivity(S.profile.targets, activityToday(), todayCardioKcal());
+}
+
+// ------------------------------------------------------------------ workouts (manual + Apple Health)
+const WORKOUT_CHOICES = ["gym", "bici", "correr", "funcional", "otro", "suave"];
+
+function workoutsCard() {
+  const ws = S.day?.workouts ?? [];
+  const err = workoutsCard.error; workoutsCard.error = null;
+  const draft = workoutsCard.draft ?? { kind: "gym", minutes: "" }; // kept when there's an error
+  return h("section", { class: "card", "aria-labelledby": "workouts-h" },
+    h("h2", { id: "workouts-h" }, "Entrenamientos de hoy"),
+    ws.length ? h("ul", { class: "history" }, ws.map((w) => h("li", {},
+      h("span", {}, `${H.WORKOUT_LABELS[w.kind] ?? "Entrenamiento"} · ${w.minutes} min${w.source === "apple_health" ? " · Apple Health" : ""}`),
+      h("button", { class: "link", type: "button", "aria-label": `Borrar ${H.WORKOUT_LABELS[w.kind] ?? "entrenamiento"} de ${w.minutes} minutos`, onclick: () => deleteWorkout(w.id) }, "Borrar"))))
+      : h("p", { class: "muted" }, "Si registrás lo que entrenaste, calculamos tus objetivos con la duración real."),
+    h("form", { class: "stack", novalidate: true, onsubmit: addWorkout },
+      h("div", { class: "row" },
+        field("w-kind", "Qué hiciste", h("select", { id: "w-kind" },
+          WORKOUT_CHOICES.map((k) => { const o = h("option", { value: k }, H.WORKOUT_LABELS[k]); o.selected = k === draft.kind; return o; }))),
+        field("w-min", "Minutos", textInput("w-min", draft.minutes, { inputmode: "numeric" }), null, err)),
+      h("button", { type: "submit" }, "Registrar entrenamiento")));
+}
+
+async function addWorkout(ev) {
+  ev.preventDefault();
+  const kind = document.getElementById("w-kind").value;
+  const minutes = L.parseDecimal(document.getElementById("w-min").value);
+  if (!WORKOUT_CHOICES.includes(kind)) return;
+  if (!(minutes >= 5 && minutes <= 300)) {
+    workoutsCard.error = "Escribí los minutos, entre 5 y 300.";
+    workoutsCard.draft = { kind, minutes: document.getElementById("w-min").value };
+    render();
+    return;
+  }
+  workoutsCard.draft = null;
+  const body = dayBody();
+  // A logged workout replaces the Pesas/Cardio guess for today.
+  delete body.gym; delete body.cardio; delete body.gym_day;
+  body.workouts = [...(body.workouts ?? []), { id: newId(), kind, minutes: Math.round(minutes), source: "manual" }];
+  try { await write(() => refs.day(S.today).set(body)); S.day = body; showSuccess("Guardamos tu entrenamiento."); }
+  catch (e) { flash("error", dbError(e)); }
+  render();
+}
+
+async function deleteWorkout(id) {
+  const body = dayBody();
+  body.workouts = (body.workouts ?? []).filter((w) => w.id !== id);
+  try { await write(() => refs.day(S.today).set(body)); S.day = body; }
+  catch (e) { flash("error", dbError(e)); }
+  render();
 }
 
 function bar(label, value, target, unit) {
@@ -584,6 +644,7 @@ function viewToday() {
       h("div", { class: "toggle", role: "group", "aria-labelledby": "gym-q" },
         h("button", { type: "button", "aria-pressed": String(act.gym), onclick: () => setActivity("gym") }, "Pesas"),
         h("button", { type: "button", "aria-pressed": String(act.cardio), onclick: () => setActivity("cardio") }, "Cardio"))),
+    workoutsCard(),
     h("section", { class: "card", "aria-labelledby": "today-h" },
       h("h2", { id: "today-h" }, `Cómo venís hoy · ${L.activityName(act)}`),
       h("ul", { class: "bars" },
@@ -614,13 +675,15 @@ function viewToday() {
       h("p", { class: "muted" }, "Tip: empezá por las verduras y la proteína, dejá el almidón para el final, y caminá 10–15 minutos después de comer.")));
 }
 
+/** Today's stored day, complete: never drop workouts, imported data or manual steps on save. */
 function dayBody() {
-  const act = activityToday();
-  return { date: S.today, gym: act.gym, cardio: act.cardio, meals: S.day?.meals ?? [] };
+  return { date: S.today, meals: [], ...(S.day ?? {}) };
 }
 
 async function setActivity(kind) {
   const body = dayBody();
+  const act = activityToday();
+  body.gym = act.gym; body.cardio = act.cardio;
   body[kind] = !body[kind];
   S.day = body; render();
   try { await write(() => refs.day(S.today).set(body)); }
@@ -990,7 +1053,7 @@ function viewIdeas() {
 
 // ------------------------------------------------------------------ progress
 async function saveMeasurement(date, weight, waist) {
-  const entries = [...(S.measurements.entries ?? [])].filter((e) =>
+  const entries = [...(S.measurements.entries ?? [])].filter((e) => e.source === "apple_health" ||
     !(e.date === date && ((weight !== null && e.kind === "weight") || (waist !== null && e.kind === "waist"))));
   if (weight !== null) entries.push({ date, kind: "weight", value: weight });
   if (waist !== null) entries.push({ date, kind: "waist", value: waist });
@@ -1000,8 +1063,36 @@ async function saveMeasurement(date, weight, waist) {
   S.measurements = body;
 }
 
+/** One value per date and kind; what the person typed wins over Apple Health. */
+function effectiveMeasurements(entries) {
+  const byKey = new Map();
+  for (const e of entries) {
+    const k = `${e.date}|${e.kind}`;
+    const prev = byKey.get(k);
+    if (!prev || (prev.source === "apple_health" && e.source !== "apple_health")) byKey.set(k, e);
+  }
+  return [...byKey.values()];
+}
+
+function lastWeekSummary() {
+  const from = L.addDays(S.today, -7);
+  const days = (S.recent ?? []).filter((d) => d.date >= from && d.date < S.today);
+  const avg = (v) => (v.length ? v.reduce((a, b) => a + b, 0) / v.length : null);
+  const steps = avg(days.map(H.daySteps).filter((v) => v !== null));
+  const sleep = avg(days.map((d) => d.health?.sleep_min).filter((v) => v > 0));
+  const hr = avg(days.map((d) => d.health?.resting_hr).filter((v) => v > 0));
+  const workouts = days.flatMap((d) => d.workouts ?? []).filter((w) => w.kind !== "caminata").length;
+  const rows = [
+    steps !== null ? `Pasos por día: ${L.fmtNum(Math.round(steps))}` : null,
+    `Entrenamientos: ${workouts}`,
+    sleep !== null ? `Sueño por noche: ${L.fmtNum(Math.round(sleep / 6) / 10)} h` : null,
+    hr !== null ? `Pulso en reposo: ${Math.round(hr)} por minuto` : null,
+  ].filter(Boolean);
+  return h("section", { class: "card" }, h("h2", {}, "Tus últimos 7 días"), h("ul", {}, rows.map((r) => h("li", {}, r))));
+}
+
 function viewProgress() {
-  const entries = S.measurements.entries ?? [];
+  const entries = effectiveMeasurements(S.measurements.entries ?? []).sort((a, b) => b.date.localeCompare(a.date));
   const pick = (k) => entries.filter((e) => e.kind === k).map((e) => ({ date: e.date, value: e.value }));
   const a = L.suggestAdjustment(pick("weight"), pick("waist"), S.today);
   const text = {
@@ -1019,19 +1110,21 @@ function viewProgress() {
     h("h1", {}, "Progreso"),
     h("p", {}, "Tu progreso se mide por la cintura y cómo te sentís, no solo por la balanza. Medite la cintura una vez por mes, a la altura del ombligo, en ayunas."),
     h("section", { class: "alert ok" }, h("h2", { style: "font-size:1.05rem;margin-bottom:4px" }, "Sugerencia del mes"), h("p", {}, text)),
+    lastWeekSummary(),
     h("form", { class: "card", novalidate: true, onsubmit: onMeasurement },
       h("h2", {}, "Registrar medida"),
       errors.form ? alertBox("error", errors.form) : null,
       field("m-date", "Fecha", h("input", { type: "date", id: "m-date", max: S.today, value: S.today }), null, errors.date),
       h("div", { class: "row" },
         field("m-weight", "Peso (kg)", textInput("m-weight", "", { inputmode: "decimal" }), null, errors.weight),
-        field("m-waist", "Cintura (cm)", textInput("m-waist", "", { inputmode: "decimal" }), null, errors.waist)),
+        field("m-waist", "Cintura (cm)", textInput("m-waist", "", { inputmode: "decimal" }), null, errors.waist),
+        field("m-steps", "Pasos del día", textInput("m-steps", "", { inputmode: "numeric" }), null, errors.steps)),
       h("button", { class: "primary", type: "submit" }, "Guardar medida")),
     h("section", { class: "stack" },
       h("h2", {}, "Historial"),
       entries.length === 0 ? h("p", { class: "muted" }, "Todavía no registraste medidas.") :
         h("ul", { class: "history" }, entries.slice(0, 60).map((e) => h("li", {},
-          h("span", {}, `${dateFmt(e.date)} · ${e.kind === "weight" ? "peso" : "cintura"} `, h("strong", {}, `${L.fmtNum(e.value)} ${e.kind === "weight" ? "kg" : "cm"}`)),
+          h("span", {}, `${dateFmt(e.date)} · ${e.kind === "weight" ? "peso" : "cintura"} `, h("strong", {}, `${L.fmtNum(e.value)} ${e.kind === "weight" ? "kg" : "cm"}`), e.source === "apple_health" ? " · Apple Health" : ""),
           h("button", { class: "link", type: "button", "aria-label": `Borrar medida del ${dateFmt(e.date)}`,
             onclick: () => deleteMeasurement(e) }, "Borrar"))))));
 }
@@ -1041,16 +1134,24 @@ async function onMeasurement(ev) {
   const date = document.getElementById("m-date").value;
   const wRaw = document.getElementById("m-weight").value;
   const cRaw = document.getElementById("m-waist").value;
+  const sRaw = document.getElementById("m-steps").value;
   const weight = wRaw.trim() ? L.parseDecimal(wRaw) : null;
   const waist = cRaw.trim() ? L.parseDecimal(cRaw) : null;
+  const steps = sRaw.trim() ? L.parseDecimal(sRaw.replaceAll(".", "")) : null;
   const errors = {};
+  if (sRaw.trim() && !(steps >= 0 && steps <= 100000)) errors.steps = "Escribí los pasos, entre 0 y 100.000.";
   if (!L.isIsoDate(date) || date > S.today) errors.date = "La fecha no puede ser en el futuro.";
   if (wRaw.trim() && !(weight >= 30 && weight <= 300)) errors.weight = "Escribí un peso entre 30 y 300 kg.";
   if (cRaw.trim() && !(waist >= 40 && waist <= 200)) errors.waist = "Escribí una cintura entre 40 y 200 cm.";
-  if (!wRaw.trim() && !cRaw.trim()) errors.form = "Completá el peso, la cintura o los dos.";
+  if (!wRaw.trim() && !cRaw.trim() && !sRaw.trim()) errors.form = "Completá el peso, la cintura o los pasos.";
   if (Object.keys(errors).length) { viewProgress.errors = errors; render(); return; }
   try {
-    await saveMeasurement(date, weight, waist);
+    if (weight !== null || waist !== null) await saveMeasurement(date, weight, waist);
+    if (steps !== null) {
+      const snap = await refs.day(date).get();
+      const stored = snap.exists ? snap.data() : { date, meals: [] };
+      await write(() => refs.day(date).set({ ...stored, date, steps_manual: Math.round(steps) }));
+    }
     if (weight !== null && date === S.today) await write(() => refs.profile().set({ ...S.profile, weight_kg: weight }));
     showSuccess("Guardamos tu medida.");
   } catch (e) { flash("error", dbError(e)); }
@@ -1122,8 +1223,8 @@ function howItWorks() {
           h("li", {}, "Si sube el peso pero no la cintura: probablemente es músculo o líquido, y está bien."))),
       step("Lo que todavía no tenemos en cuenta",
         h("ul", {},
-          h("li", {}, "Tus pasos reales de cada día: usamos el rango que elegiste."),
-          h("li", {}, "La duración real de cada entrenamiento: usamos la habitual."),
+          h("li", {}, "Tus pasos reales de cada día: usamos el rango que elegiste. Con tus pasos cargados o importados de Apple Health te sugerimos actualizarlo."),
+          h("li", {}, "La duración real de cada entrenamiento, salvo que lo registres en Hoy o lo importes de Apple Health: ahí usamos la real."),
           h("li", {}, "Pilates y yoga cuentan como descanso, porque gastan poco."))),
       step("Fuentes",
         h("ul", { class: "muted" },
@@ -1144,6 +1245,7 @@ function viewTargets() {
     h("p", {}, "Son rangos, no límites. Apuntá a quedar dentro del rango la mayoría de los días."),
     (S.profile.cardio_weekdays ?? []).length ? h("p", { class: "muted" }, `Los días de cardio sumamos unas ${L.fmtNum(Math.round(cardioKcal() / 10) * 10)} kcal, todas en carbohidratos (${(S.profile.cardio_types ?? []).map((t) => L.CARDIO_LABELS[t]).join(", ") || "cardio"}, ${S.profile.cardio_minutes ?? 45} min). La proteína y las grasas no cambian.`) : null,
     h("p", { class: "muted" }, S.profile.targets_source === "user" ? "Editados por vos" : "Recomendados por Nutri"),
+    habitsCard(),
     howItWorks(),
     h("form", { class: "stack", novalidate: true, onsubmit: saveTargets },
       TARGET_FIELDS.map(([key, label, unit, explain]) => h("fieldset", { class: "card" },
@@ -1186,6 +1288,172 @@ async function resetTargets() {
   render();
 }
 
+// ------------------------------------------------------------------ Apple Health import
+const FFLATE_URL = "https://cdn.jsdelivr.net/npm/fflate@0.8.2/umd/index.js";
+
+function loadFflate() {
+  if (window.fflate) return Promise.resolve(window.fflate);
+  return new Promise((resolve, reject) => {
+    const el = document.createElement("script");
+    el.src = FFLATE_URL;
+    el.onload = () => (window.fflate ? resolve(window.fflate) : reject(new Error("fflate missing")));
+    el.onerror = () => reject(new Error("fflate failed to load"));
+    document.head.append(el);
+  });
+}
+
+const tick = () => new Promise((r) => setTimeout(r, 0));
+
+/** Streams the export through the parser without ever holding the whole file in memory. */
+async function readHealthFile(file, parser, onProgress, signal) {
+  const decoder = new TextDecoder();
+  let read = 0;
+  const isZip = /\.zip$/i.test(file.name) || file.type.includes("zip");
+  let unzip = null;
+  let foundXml = !isZip;
+  if (isZip) {
+    const fflate = await loadFflate();
+    unzip = new fflate.Unzip((entry) => {
+      if (!/(^|\/)export\.xml$/i.test(entry.name)) return; // skip export_cda.xml, routes, ECGs
+      foundXml = true;
+      entry.ondata = (err, data, final) => {
+        if (err) throw err;
+        parser.feed(decoder.decode(data, { stream: !final }));
+      };
+      entry.start();
+    });
+    unzip.register(fflate.UnzipInflate);
+  }
+  const reader = file.stream().getReader();
+  for (;;) {
+    if (signal.aborted) { reader.cancel(); throw Object.assign(new Error("cancelled"), { code: "cancelled" }); }
+    const { done, value } = await reader.read();
+    if (done) break;
+    read += value.length;
+    if (unzip) unzip.push(value, false); else parser.feed(decoder.decode(value, { stream: true }));
+    onProgress(read / Math.max(1, file.size));
+    await tick(); // keep the screen responsive on phones
+  }
+  if (unzip) unzip.push(new Uint8Array(0), true); else parser.feed(decoder.decode());
+  return { foundXml };
+}
+
+async function runHealthImport(file) {
+  if (!file) return;
+  const ctl = new AbortController();
+  const st = (viewSettings.health = { busy: true, label: "Leyendo tu archivo… 0 %", abort: () => ctl.abort() });
+  render();
+  const setLabel = (text) => { st.label = text; const el = document.getElementById("health-progress"); if (el) el.textContent = text; };
+  try {
+    const agg = H.createHealthAggregator({ timeZone: tz(), since: L.addDays(S.today, -365) });
+    const parser = H.createHealthParser(agg);
+    const { foundXml } = await readHealthFile(file, parser,
+      (p) => setLabel(`Leyendo tu archivo… ${Math.round(p * 100)} %`), ctl.signal);
+    const stats = parser.end();
+    if (!foundXml || !stats.sawRoot) throw Object.assign(new Error("not health"), { code: "not_health" });
+    const result = agg.result();
+    if (!result.days.length && !result.weights.length) throw Object.assign(new Error("empty"), { code: "empty" });
+
+    for (const [i, day] of result.days.entries()) {
+      if (ctl.signal.aborted) throw Object.assign(new Error("cancelled"), { code: "cancelled" });
+      if (i % 10 === 0) setLabel(`Guardando… ${i} de ${result.days.length} días`);
+      const snap = await refs.day(day.date).get();
+      await write(() => refs.day(day.date).set(H.mergeImportedDay(snap.exists ? snap.data() : null, day)));
+    }
+    if (result.weights.length) {
+      const dates = new Set(result.weights.map((w) => w.date));
+      const kept = (S.measurements.entries ?? []).filter((e) => !(e.source === "apple_health" && dates.has(e.date)));
+      const body = { entries: [...kept, ...result.weights].sort((a, b) => b.date.localeCompare(a.date)).slice(0, 2000) };
+      await write(() => refs.measurements().set(body));
+      S.measurements = body;
+    }
+    const all = await allDays();
+    viewSettings.health = { done: true, summary: H.importSummary(result), skipped: stats.skippedMalformed + result.counts.badDates };
+    S.habits = H.suggestHabits(all, S.today);
+    showSuccess(viewSettings.health.summary);
+  } catch (e) {
+    const code = e?.code;
+    if (!code) console.error(e);
+    viewSettings.health = code === "cancelled" ? null : { error: {
+      not_health: "Ese archivo no parece un export de Apple Health. Elegí el export.zip que genera la app Salud.",
+      empty: "El archivo no tiene datos de los últimos 12 meses que podamos usar.",
+      quota_exceeded: "No hay más lugar para guardar en este dispositivo. Borrá datos viejos o hacé una copia y empezá de nuevo.",
+    }[code] ?? "No pudimos leer el archivo. Si es muy grande, probá desde la computadora." };
+  }
+  render();
+}
+
+function healthCard() {
+  const st = viewSettings.health;
+  return h("section", { class: "card", "aria-labelledby": "health-h" },
+    h("h2", { id: "health-h" }, "Importar de Apple Health"),
+    h("p", {}, "Sumá tus pasos, entrenamientos, peso, pulso en reposo y sueño de los últimos 12 meses. También podés cargarlos a mano en Hoy y en Progreso: lo que cargues a mano siempre tiene prioridad."),
+    h("details", {},
+      h("summary", {}, "Cómo exportar desde el iPhone"),
+      h("ol", {},
+        h("li", {}, "Abrí la app Salud."),
+        h("li", {}, "Tocá tu foto, arriba a la derecha."),
+        h("li", {}, "Tocá \"Exportar todos los datos de salud\" y esperá."),
+        h("li", {}, "Guardalo en Archivos y elegilo acá abajo (export.zip)."))),
+    st?.busy
+      ? h("div", { class: "stack" }, h("p", { id: "health-progress", role: "status" }, st.label),
+          h("button", { type: "button", onclick: () => st.abort() }, "Cancelar"))
+      : h("div", { class: "field" },
+          h("label", { for: "health-file" }, "Elegir export.zip"),
+          h("input", { type: "file", id: "health-file", accept: ".zip,.xml,application/zip,text/xml", "aria-describedby": "health-hint",
+            onchange: (e) => runHealthImport(e.target.files?.[0]) }),
+          h("p", { class: "hint", id: "health-hint" }, "El archivo se lee en tu dispositivo y no se sube a ningún lado. Si es muy grande, puede tardar unos minutos.")),
+    st?.error ? alertBox("error", st.error) : null,
+    st?.done ? alertBox("ok", st.summary + (st.skipped ? ` Salteamos ${st.skipped} registros dañados.` : "")) : null,
+    st?.done ? habitsCard() : null);
+}
+
+// ------------------------------------------------------------------ habits suggestion
+function habitsCard() {
+  const p = S.profile;
+  const s = S.habits ?? H.suggestHabits(S.recent ?? [], S.today);
+  if (!s) return null;
+  const same = (a = [], b = []) => a.length === b.length && a.every((x, i) => x === b[i]);
+  const changes = [];
+  if (s.stepsBand && s.stepsBand !== p.steps_band) changes.push(`Pasos: promediás ${L.fmtNum(s.avgSteps)} por día (${STEPS[s.stepsBand].toLowerCase()}).`);
+  const days = (wds) => wds.map((d) => WEEKDAYS_LONG[d - 1].toLowerCase()).join(", ") || "ningún día fijo";
+  if (!same(s.gymWeekdays, p.gym_weekdays ?? [])) changes.push(`Pesas: ${days(s.gymWeekdays)}.`);
+  if (!same(s.cardioWeekdays, p.cardio_weekdays ?? [])) changes.push(`Cardio: ${days(s.cardioWeekdays)}.`);
+  if (s.cardioTypes.length && !same([...s.cardioTypes].sort(), [...(p.cardio_types ?? [])].sort())) changes.push(`Tipo de cardio: ${s.cardioTypes.map((t) => L.CARDIO_LABELS[t]?.toLowerCase() ?? t).join(", ")}.`);
+  if (s.cardioMinutes && s.cardioMinutes !== (p.cardio_minutes ?? 45)) changes.push(`Duración del cardio: ${s.cardioMinutes} minutos.`);
+  if (!changes.length) return null;
+  return h("section", { class: "card", "aria-labelledby": "habits-h" },
+    h("h2", { id: "habits-h" }, "Tus datos reales de las últimas 8 semanas"),
+    h("p", {}, "Según lo que registraste, tus hábitos cambiaron:"),
+    h("ul", {}, changes.map((c) => h("li", {}, c))),
+    h("p", { class: "muted" }, p.targets_source === "user"
+      ? "Como editaste tus objetivos a mano, solo actualizamos tus datos; tus objetivos quedan como están."
+      : "Si aceptás, actualizamos tus datos y recalculamos tus objetivos."),
+    h("button", { class: "primary", type: "button", onclick: () => applyHabits(s) }, "Actualizar mis datos"));
+}
+
+async function applyHabits(s) {
+  const p = S.profile;
+  const next = {
+    ...p,
+    steps_band: s.stepsBand ?? p.steps_band,
+    gym_weekdays: s.gymWeekdays,
+    cardio_weekdays: s.cardioWeekdays,
+    cardio_types: s.cardioTypes.length ? s.cardioTypes.filter((t) => t in L.CARDIO_LABELS) : p.cardio_types,
+    cardio_minutes: s.cardioMinutes ?? p.cardio_minutes,
+    updated_at: new Date().toISOString(),
+  };
+  if (p.targets_source !== "user") {
+    next.targets = L.computeTargets({ sex: p.sex, ageYears: new Date().getFullYear() - p.birth_year, heightCm: p.height_cm, weightKg: p.weight_kg, stepsBand: next.steps_band });
+  }
+  try {
+    await write(() => refs.profile().set(next));
+    S.profile = next; S.habits = null;
+    showSuccess(p.targets_source === "user" ? "Actualizamos tus datos." : "Actualizamos tus datos y tus objetivos.");
+  } catch (e) { flash("error", dbError(e)); }
+  render();
+}
+
 // ------------------------------------------------------------------ settings: export / delete
 function viewSettings() {
   const confirmDelete = viewSettings.confirm === true;
@@ -1197,6 +1465,7 @@ function viewSettings() {
       h("p", { class: "muted" }, "Nutri no tiene usuario ni contraseña propios: cada persona entra con su cuenta de Claude y tiene sus datos separados y privados. Para cerrar sesión, salí de Claude.")),
     h("a", { class: "btn", href: "#perfil" }, "Editar mis datos"),
     h("a", { class: "btn", href: "#objetivos" }, "Editar mis objetivos"),
+    healthCard(),
     h("section", { class: "card" },
       h("h2", {}, "Dónde se guardan tus datos"),
       S.mode === "account"

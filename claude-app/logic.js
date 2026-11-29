@@ -109,13 +109,30 @@ export function targetsForActivity(t, { gym = false, cardio = false } = {}, card
   };
 }
 
-/** What today looks like: an explicit choice saved for the day wins over the usual weekdays. */
+const CARDIO_WORKOUTS = ["bici", "correr", "funcional", "otro"];
+
+/**
+ * What a day looks like. Order of precedence: the Pesas/Cardio toggles saved for the day, then
+ * workouts logged that day (by hand or from Apple Health), then the person's usual weekdays.
+ */
 export function activityFor(day, profile, weekday) {
   const usual = {
     gym: (profile.gym_weekdays ?? []).includes(weekday),
     cardio: (profile.cardio_weekdays ?? []).includes(weekday),
   };
   if (!day) return usual;
+  const ws = day.workouts ?? [];
+  if (
+    ws.length &&
+    typeof day.gym !== "boolean" &&
+    typeof day.cardio !== "boolean" &&
+    typeof day.gym_day !== "boolean"
+  ) {
+    return {
+      gym: ws.some((w) => w.kind === "gym"),
+      cardio: ws.some((w) => CARDIO_WORKOUTS.includes(w.kind)),
+    };
+  }
   const gym =
     typeof day.gym === "boolean"
       ? day.gym
@@ -168,13 +185,21 @@ export function activityName({ gym, cardio }) {
 
 export const DEFAULT_TZ = "America/Argentina/Cordoba";
 
+// Building an Intl.DateTimeFormat is slow; health imports call this millions of times.
+const dayFormatters = new Map();
+
 export function localDate(date, timeZone = DEFAULT_TZ) {
-  return new Intl.DateTimeFormat("en-CA", {
-    timeZone,
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).format(date);
+  let f = dayFormatters.get(timeZone);
+  if (!f) {
+    f = new Intl.DateTimeFormat("en-CA", {
+      timeZone,
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+    });
+    dayFormatters.set(timeZone, f);
+  }
+  return f.format(date);
 }
 
 export function localHour(date, timeZone = DEFAULT_TZ) {
