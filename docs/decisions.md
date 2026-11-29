@@ -302,3 +302,15 @@ own energy; Pilates/yoga add nothing. Without logged workouts, the usual gym/car
 - **Supply chain:** the zip library is loaded with Subresource Integrity (sha384) and crossorigin.
 - **Tests:** consent gating, re-consent, decline, privacy pages, XSS payloads from people and from
   Claude, encrypted backup round trip/tamper/wrong password, SRI attribute.
+
+## D-026 · Backups on their own screen; recovering device data after an update (2026-11-29)
+
+- Backups were hard to find inside Ajustes. They now have their own screen ("Copia de seguridad",
+  first button in Ajustes; the Hoy reminder links there), with a paste-the-text restore for phones
+  that can't download files.
+- People who save on their device were starting from zero after some app updates. Device data is
+  namespaced by the Claude viewer id; if a later version gets a different id, the data is still in
+  the browser under the old one. On start, if the current id has nothing but another Nutri profile
+  is on the device, the app offers to use it (moving every record and path to the current id) or to
+  start from zero. Not yet confirmed with the guest that the id is the cause; if data is still
+  lost, the browser storage itself is being cleared and the backup is the safeguard.

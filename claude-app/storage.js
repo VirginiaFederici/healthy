@@ -117,6 +117,12 @@ export function createDeviceDb(storage, ns = "anon") {
   return {
     doc,
     collection,
+    /** Re-reads everything for current listeners (after data was moved in from elsewhere). */
+    refresh() {
+      for (const [path, fns] of docListeners)
+        for (const fn of fns) queueMicrotask(() => fn(snapOf(path)));
+      for (const q of queryListeners) queueMicrotask(() => q.fn(querySnap(q)));
+    },
     /** True when this account already has anything saved on this device. */
     hasData() {
       for (let i = 0; i < storage.length; i++) if (storage.key(i)?.startsWith(base)) return true;
@@ -319,4 +325,51 @@ export async function decryptBackup(text, password) {
     // Wrong password and a tampered file look the same to AES-GCM: both fail authentication.
     throw Object.assign(new Error("bad password"), { code: "bad_password" });
   }
+}
+
+// ---------------------------------------------------------------------------
+// Finding device data saved under another id
+// Device data is namespaced by the Claude viewer id. If Claude hands the same person a different
+// id later (e.g. after the app is updated), their data is still in this browser under the old
+// one. These helpers find it and move it to the current id, only when the person confirms.
+// ---------------------------------------------------------------------------
+
+const PROFILE_KEY = /^nutri:v1:(.+):data\/users\/[^/]+\/profile$/;
+
+/** Other namespaces on this device that hold a Nutri profile: [{ns, name, updatedAt}]. */
+export function otherDeviceProfiles(storage, currentNs) {
+  const found = [];
+  for (let i = 0; i < storage.length; i++) {
+    const key = storage.key(i);
+    const m = key && PROFILE_KEY.exec(key);
+    if (!m || m[1] === currentNs) continue;
+    let p = {};
+    try {
+      p = JSON.parse(storage.getItem(key)) ?? {};
+    } catch {
+      continue;
+    }
+    found.push({
+      ns: m[1],
+      name: typeof p.display_name === "string" ? p.display_name : "",
+      updatedAt: p.updated_at ?? p.created_at ?? null,
+    });
+  }
+  return found.sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt)));
+}
+
+/** Moves every key of `fromNs` to `toNs` (paths included). Returns how many records moved. */
+export function adoptDeviceData(storage, fromNs, toNs) {
+  const from = `${PREFIX}${fromNs}:`;
+  const keys = [];
+  for (let i = 0; i < storage.length; i++) {
+    const k = storage.key(i);
+    if (k?.startsWith(from)) keys.push(k);
+  }
+  for (const k of keys) {
+    const rest = k.slice(from.length).replace(`data/users/${fromNs}/`, `data/users/${toNs}/`);
+    storage.setItem(`${PREFIX}${toNs}:${rest}`, storage.getItem(k));
+  }
+  for (const k of keys) storage.removeItem(k);
+  return keys.length;
 }

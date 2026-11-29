@@ -203,3 +203,34 @@ describe("password-protected backups", async () => {
     expect(JSON.parse(file).kdf.iterations).toBe(600_000);
   });
 });
+
+describe("device data saved under another id", async () => {
+  const { otherDeviceProfiles, adoptDeviceData } = await import("./storage.js");
+  it("finds it and moves it, paths included", async () => {
+    const storage = new MemoryStorage();
+    const old = createDeviceDb(storage, "old-id");
+    await old
+      .doc("data/users/old-id/profile")
+      .set({ display_name: "Ana", updated_at: "2026-11-20" });
+    await old
+      .doc("data/users/old-id/profile")
+      .collection("days")
+      .doc("2026-11-20")
+      .set({ date: "2026-11-20", meals: [{ id: "m" }] });
+    expect(otherDeviceProfiles(storage, "new-id")).toEqual([
+      { ns: "old-id", name: "Ana", updatedAt: "2026-11-20" },
+    ]);
+    expect(otherDeviceProfiles(storage, "old-id")).toEqual([]);
+    expect(adoptDeviceData(storage, "old-id", "new-id")).toBe(2);
+    const now = createDeviceDb(storage, "new-id");
+    expect((await now.doc("data/users/new-id/profile").get()).data().display_name).toBe("Ana");
+    const days = await now.doc("data/users/new-id/profile").collection("days").get();
+    expect(days.docs.map((d) => d.id)).toEqual(["2026-11-20"]);
+    expect(createDeviceDb(storage, "old-id").hasData()).toBe(false);
+  });
+  it("ids with colons are handled", async () => {
+    const storage = new MemoryStorage();
+    await createDeviceDb(storage, "a:b").doc("data/users/a:b/profile").set({ display_name: "X" });
+    expect(otherDeviceProfiles(storage, "c")[0].ns).toBe("a:b");
+  });
+});
