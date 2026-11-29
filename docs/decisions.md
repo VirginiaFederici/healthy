@@ -331,3 +331,18 @@ mode)`). A restored backup keeps the consent just given for the current storage.
 - Ajustes shows "Nutri versión N" and where the data is, to tell which version someone has open.
 - **Onboarding:** every physical activity question is optional; no steps chosen uses the lowest
   band (the conservative choice), and the cardio length has no preselected value.
+
+## D-028 · Moving data between the Claude app and the browser, made simple (2026-11-29, PO choice)
+
+The PO rejected inviting guests as Editors (they could publish code). Without it, the Claude app
+and each browser keep separate data, and the page can't tell that data exists elsewhere (no shared
+storage, no outside network). So the transfer stays manual, but short:
+
+- A place with no data first asks "¡Hola! ¿Ya usaste Nutri?". "Sí, ya lo usé: traer mis datos"
+  leads (after consent) to "Traé tus datos": three numbered steps, a paste box and the key. No
+  sign-up form. "No, es la primera vez" starts as before.
+- Copia de seguridad: one key field (with "Mostrar la clave") instead of two, "Copiar mis datos"
+  first, "Descargar como archivo" second; the success message says what to do on the other side.
+  The restore panel is paste first, the file is an alternative, the key is always visible.
+- Wording: "clave" instead of "contraseña"; errors ask to check that all the text was pasted.
+- Each copy is a snapshot: later changes on one side don't reach the other.

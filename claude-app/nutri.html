@@ -59,6 +59,7 @@ input[type=text], input[type=date], input:not([type]), select, textarea {
   font: inherit; color: var(--ink); background: var(--surface); border: 1px solid var(--muted);
   border-radius: 10px; padding: 10px 12px; min-height: 44px; width: 100%; }
 textarea { resize: vertical; }
+ol.steps { margin: 0; padding-left: 1.3em; display: grid; gap: 6px; }
 :focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
 .hint { color: var(--muted); font-size: 0.85rem; }
 .err { color: var(--bad); font-size: 0.88rem; font-weight: 600; }
@@ -218,7 +219,7 @@ const sampleError = (code) => SAMPLE_ERRORS[code] ?? SAMPLE_ERRORS.upstream_erro
 
 // ------------------------------------------------------------------ state
 /** Shown in Ajustes so we can tell which version someone has open. Bump on every publish. */
-const APP_VERSION = "14";
+const APP_VERSION = "15";
 const S = {
   db: null, sample: null, downloads: null, uid: null, imagesOk: false,
   profile: undefined,        // undefined = loading, null = none yet
@@ -372,44 +373,41 @@ async function backupText() {
     profile: S.profile, measurements: S.measurements.entries ?? [], days }, null, 2);
 }
 
-function pickRestoreText(text) {
-  viewSettings.restoreError = null;
-  const t = text.trim();
-  if (!t) { viewSettings.restoreError = "Pegá el texto de tu copia de seguridad."; render(); return; }
-  S.restore = { text: t, encrypted: St.isEncryptedBackup(t) };
-  render();
-}
-
 async function pickRestore(file) {
   viewSettings.restoreError = null;
   S.restore = null;
   if (!file) return render();
   if (file.size > 10 * 1024 * 1024) { viewSettings.restoreError = "Ese archivo es demasiado grande para ser una copia de Nutri."; render(); return; }
   const text = await file.text();
-  S.restore = { text, encrypted: St.isEncryptedBackup(text) };
+  S.restore = { text, encrypted: St.isEncryptedBackup(text), name: file.name };
   render();
 }
 
-/** File picker + (if the copy is encrypted) its password + Restaurar. Used in Ajustes and on the first screen. */
-function restorePanel(inputId, label, showWarning) {
-  const r = S.restore;
+/** Paste box (or a file) + the key + "Traer mis datos". Used in Copia de seguridad and on a new device. */
+function restorePanel(inputId, showWarning) {
+  const file = S.restore;
+  const go = () => {
+    viewSettings.restoreError = null;
+    const text = file?.text ?? (document.getElementById(`${inputId}-paste`)?.value ?? "").trim();
+    if (!text) { viewSettings.restoreError = "Pegá el texto de tu copia (o elegí el archivo)."; render(); return; }
+    restoreBackup({ text, encrypted: St.isEncryptedBackup(text) }, document.getElementById(`${inputId}-pw`)?.value ?? "");
+  };
   return h("div", { class: "stack" },
-    h("div", { class: "field" },
-      h("label", { for: inputId }, label),
-      h("input", { type: "file", id: inputId, accept: "application/json,.json", onchange: (e) => pickRestore(e.target.files?.[0]) })),
-    h("details", {},
-      h("summary", {}, "¿Guardaste la copia como texto? Pegala acá"),
-      h("div", { class: "stack", style: "padding-top:8px" },
-        h("label", { for: `${inputId}-paste`, class: "sr" }, "Texto de la copia de seguridad"),
-        h("textarea", { id: `${inputId}-paste`, rows: 4, placeholder: "Pegá acá el texto de tu copia" }),
-        h("button", { type: "button", onclick: () => pickRestoreText(document.getElementById(`${inputId}-paste`)?.value ?? "") }, "Usar el texto pegado"))),
+    file
+      ? h("div", { class: "stack" },
+          h("p", {}, `Archivo elegido: ${file.name || "copia de Nutri"}`),
+          h("button", { type: "button", onclick: () => { S.restore = null; viewSettings.restoreError = null; render(); } }, "Elegir otro o pegar el texto"))
+      : h("div", { class: "stack" },
+          field(`${inputId}-paste`, "Pegá acá tus datos", h("textarea", { id: `${inputId}-paste`, rows: 4, placeholder: "Mantené apretado y tocá \"Pegar\"" })),
+          h("details", {},
+            h("summary", {}, "¿Tenés la copia como archivo?"),
+            h("div", { class: "field", style: "padding-top:8px" },
+              h("label", { for: `${inputId}-file` }, "Archivo de copia de Nutri (.json)"),
+              h("input", { type: "file", id: `${inputId}-file`, accept: "application/json,.json", onchange: (e) => pickRestore(e.target.files?.[0]) })))),
+    field(`${inputId}-pw`, "Clave de la copia", h("input", { type: "password", id: `${inputId}-pw`, autocomplete: "current-password" }), "La que elegiste al copiar tus datos."),
     viewSettings.restoreError ? alertBox("error", viewSettings.restoreError) : null,
-    r ? h("div", { class: "stack" },
-      showWarning ? alertBox("warn", "Restaurar reemplaza tu perfil, tus objetivos y tus medidas por los de la copia, y agrega sus comidas.") : null,
-      r.encrypted ? field(`${inputId}-pw`, "Contraseña de la copia", h("input", { type: "password", id: `${inputId}-pw`, autocomplete: "current-password" })) : null,
-      h("div", { class: "toggle" },
-        h("button", { type: "button", onclick: () => { S.restore = null; viewSettings.restoreError = null; render(); } }, "Cancelar"),
-        h("button", { class: "primary", type: "button", onclick: () => restoreBackup(r, document.getElementById(`${inputId}-pw`)?.value) }, "Restaurar"))) : null);
+    showWarning ? h("p", { class: "muted" }, "Traer datos reemplaza tu perfil, tus objetivos y tus medidas por los de la copia, y suma sus comidas.") : null,
+    h("button", { class: "primary", type: "button", onclick: go }, "Traer mis datos"));
 }
 
 async function restoreBackup(r, password) {
@@ -420,12 +418,12 @@ async function restoreBackup(r, password) {
     try { text = await St.decryptBackup(r.text, password); }
     catch (e) {
       viewSettings.restoreError = e?.code === "corrupt" ? "El archivo de la copia está dañado."
-        : "La contraseña no es correcta, o el archivo fue modificado.";
+        : "La clave no es correcta, o la copia está incompleta. Revisá que pegaste todo el texto.";
       render(); return;
     }
   }
   const parsed = St.parseBackup(text);
-  if (!parsed.ok) { viewSettings.restoreError = "Ese archivo no es una copia de seguridad de Nutri, o está dañado."; render(); return; }
+  if (!parsed.ok) { viewSettings.restoreError = "Eso no es una copia de Nutri, o está incompleta. Revisá que pegaste todo el texto."; render(); return; }
   const { days, measurements } = parsed.data;
   // A copy made where the data lived elsewhere keeps the consent just given for this storage.
   const profile = P.hasCurrentConsent(parsed.data.profile, S.mode) || !S.consentAccepted
@@ -436,7 +434,8 @@ async function restoreBackup(r, password) {
     await write(() => refs.profile().set({ ...profile, updated_at: new Date().toISOString() }));
     S.profile = profile; S.measurements = { entries: measurements };
     S.restore = null;
-    showSuccess(`Restauramos tu copia: ${days.length} días de comidas y ${measurements.length} medidas.`);
+    S.start = null;
+    showSuccess(`Trajimos tus datos: ${days.length} días de comidas y ${measurements.length} medidas.`);
     location.hash = "#hoy";
   } catch (e) { flash("error", dbError(e)); }
   render();
@@ -481,11 +480,23 @@ function render() {
     show(route() === "privacidad" ? viewPrivacy() : viewTerms());
     return;
   }
+  // A place with no data yet (the Claude app and each browser keep their own): ask first whether
+  // this person already uses Nutri somewhere else, instead of starting with the sign-up.
+  if (!S.profile && S.mode === "device" && !S.start) {
+    $tabs.hidden = true;
+    show(viewWelcome());
+    return;
+  }
   // Ley 25.326 arts. 5-7 and 12: explicit consent before any health data is stored, and again
   // when the wording changes.
   if (!(S.profile ? P.hasCurrentConsent(S.profile, S.mode) : S.consentAccepted)) {
     $tabs.hidden = true;
     show(viewConsent());
+    return;
+  }
+  if (!S.profile && S.start === "import") {
+    $tabs.hidden = true;
+    show(viewImport());
     return;
   }
   if (!S.profile || route() === "perfil") {
@@ -543,6 +554,25 @@ async function acceptConsent() {
   }
   catch (e) { flash("error", dbError(e)); }
   render();
+}
+
+function viewWelcome() {
+  return h("div", { class: "stack" },
+    h("h1", {}, "¡Hola! ¿Ya usaste Nutri?"),
+    h("p", {}, "Nutri guarda tus datos en el lugar donde lo usás: la app de Claude y el navegador tienen cada uno los suyos. Si ya cargaste tus datos en otro lado, los podés traer acá."),
+    h("button", { class: "primary", type: "button", onclick: () => { S.start = "import"; render(); } }, "Sí, ya lo usé: traer mis datos"),
+    h("button", { type: "button", onclick: () => { S.start = "new"; render(); } }, "No, es la primera vez"));
+}
+
+function viewImport() {
+  return h("div", { class: "stack" },
+    h("h1", {}, "Traé tus datos"),
+    h("ol", { class: "steps" },
+      h("li", {}, "Abrí Nutri donde ya lo usás (por ejemplo, en la app de Claude)."),
+      h("li", {}, "Andá a Ajustes → Copia de seguridad, elegí una clave y tocá \"Copiar mis datos\"."),
+      h("li", {}, "Volvé acá, pegá el texto abajo y escribí la misma clave.")),
+    h("section", { class: "card" }, restorePanel("import", false)),
+    h("button", { type: "button", onclick: () => { S.start = "new"; S.restore = null; viewSettings.restoreError = null; render(); } }, "Mejor empiezo de cero"));
 }
 
 function deviceProfileName(storage, ns) {
@@ -669,9 +699,7 @@ function viewProfile() {
   return h("div", { class: "stack" },
     h("h1", {}, first ? "Contanos de vos" : "Editar mis datos"),
     first ? h("p", {}, "Con estos datos calculamos tus objetivos diarios. Después los podés cambiar cuando quieras.") : null,
-    first ? h("details", { class: "card", open: viewSettings.restoreError || S.restore ? true : undefined },
-      h("summary", {}, "¿Ya usabas Nutri en otro dispositivo? Restaurá tu copia"),
-      restorePanel("restore-first", "Archivo de copia de Nutri (.json)", false)) : null,
+    first ? h("button", { type: "button", onclick: () => { S.start = "import"; render(); } }, "¿Ya usaste Nutri en otro lugar? Traé tus datos") : null,
     Object.keys(errors).length ? alertBox("error", "Revisá los campos marcados.") : null,
     form);
 }
@@ -841,9 +869,9 @@ function viewToday() {
   return h("div", { class: "stack" },
     h("h1", {}, p.display_name ? `Hola, ${p.display_name}` : "Hola"),
     backupDue() ? h("div", { class: "alert warn", role: "status" },
-      "Tus datos están guardados solo en este dispositivo. ",
+      "Tus datos están guardados solo acá. ",
       h("a", { href: "#copia" }, "Hacé una copia de seguridad"),
-      " para no perderlos y para usarlos en otro dispositivo.") : null,
+      " para no perderlos y para usarlos en otro lugar (el navegador, la app de Claude u otro teléfono).") : null,
     h("div", { class: "row" },
       h("a", { class: "btn primary", href: "#foto" }, S.imagesOk ? "Subí una foto de tu comida" : "Cargar una comida"),
       h("a", { class: "btn", href: "#ideas" }, "¿Qué como?")),
@@ -1729,25 +1757,27 @@ function viewSettings() {
 }
 
 function viewBackup() {
+  const shown = viewBackup.showKey === true;
   return h("div", { class: "stack" },
     h("h1", {}, "Copia de seguridad"),
-    h("p", {}, S.mode === "device"
-      ? "Tus datos están guardados solo en este dispositivo. Hacé una copia cada tanto para no perderlos y para pasarlos a otro dispositivo."
-      : "Tus datos están en tu cuenta de Claude. Igual podés guardar una copia por las dudas."),
+    h("p", {}, "Sirve para no perder tus datos y para pasarlos a otro lugar: de la app de Claude al navegador, o a otro teléfono."),
     S.mode === "device" ? h("p", { class: "muted" }, lastBackup() ? `Última copia: ${new Intl.DateTimeFormat("es-AR", { dateStyle: "medium" }).format(new Date(lastBackup()))}.` : "Todavía no hiciste ninguna copia.") : null,
     h("section", { class: "card", "aria-labelledby": "backup-h" },
-      h("h2", { id: "backup-h" }, "Copia de seguridad"),
-      h("p", { class: "muted" }, "La copia se cifra con una contraseña que elegís vos. Sin ella nadie puede leerla. Si la perdés, esa copia no se puede recuperar."),
-      field("bk-pw", "Contraseña (mínimo 8 caracteres)", h("input", { type: "password", id: "bk-pw", autocomplete: "new-password" })),
-      field("bk-pw2", "Repetí la contraseña", h("input", { type: "password", id: "bk-pw2", autocomplete: "new-password" }), null, viewSettings.backupError),
-      S.downloads
-        ? h("button", { type: "button", onclick: () => makeBackup("file") }, "Hacer copia de seguridad")
-        : h("button", { type: "button", onclick: () => makeBackup("copy") }, "Copiar copia de seguridad"),
+      h("h2", { id: "backup-h" }, "Copiar mis datos"),
+      field("bk-pw", "Elegí una clave (mínimo 8 caracteres)",
+        h("input", { type: shown ? "text" : "password", id: "bk-pw", autocomplete: "new-password", value: viewBackup.key ?? "", oninput: (e) => { viewBackup.key = e.target.value; } }),
+        "Protege tus datos. La vas a necesitar para traerlos: anotala.", viewSettings.backupError),
+      h("label", { class: "choice" },
+        h("input", { type: "checkbox", checked: shown, onchange: (e) => { viewBackup.showKey = e.target.checked; render(); } }), "Mostrar la clave"),
+      h("button", { class: "primary", type: "button", onclick: () => makeBackup("copy") }, "Copiar mis datos"),
+      S.downloads ? h("button", { type: "button", onclick: () => makeBackup("file") }, "Descargar como archivo") : null,
       viewBackup.text ? h("div", { class: "stack" },
-        alertBox("warn", "Este dispositivo no nos dejó guardar el archivo ni copiarlo. Copiá vos el texto de abajo (mantené apretado, \"Seleccionar todo\" y \"Copiar\") y pegalo en una nota."),
-        field("bk-text", "Tu copia de seguridad (cifrada)", h("textarea", { id: "bk-text", readonly: "", rows: "6", onfocus: (e) => e.target.select() }, viewBackup.text)),
-        h("button", { class: "primary", type: "button", onclick: () => { viewBackup.text = null; markBackup(); showSuccess("Listo, guardaste tu copia de seguridad."); render(); } }, "Ya la guardé")) : null,
-      restorePanel("restore-file", "Restaurar una copia", true)),
+        alertBox("warn", "Este dispositivo no nos dejó copiar. Copiá vos el texto de abajo: mantené apretado, tocá \"Seleccionar todo\" y \"Copiar\"."),
+        field("bk-text", "Tus datos (protegidos con tu clave)", h("textarea", { id: "bk-text", readonly: "", rows: "6", onfocus: (e) => e.target.select() }, viewBackup.text)),
+        h("button", { class: "primary", type: "button", onclick: () => { viewBackup.text = null; markBackup(); showSuccess(NEXT_STEP); render(); } }, "Ya lo copié")) : null),
+    h("section", { class: "card", "aria-labelledby": "restore-h" },
+      h("h2", { id: "restore-h" }, "Traer datos de otro lugar"),
+      restorePanel("restore", true)),
     h("section", { class: "card", "aria-labelledby": "access-h" },
       h("h2", { id: "access-h" }, "Tus datos sin cifrar"),
       h("p", { class: "muted" }, "Es tu derecho de acceso: un archivo legible con todos tus datos. No está protegido, así que guardalo en un lugar seguro y no lo compartas."),
@@ -1758,6 +1788,8 @@ function viewBackup() {
     h("a", { class: "btn", href: "#ajustes" }, "Volver a Ajustes"));
 }
 
+const NEXT_STEP = "Ahora abrí Nutri en el otro lugar, tocá \"Sí, ya lo usé: traer mis datos\" (o Ajustes → Copia de seguridad), pegá y escribí tu clave. Guardá también el texto en una nota, por las dudas.";
+
 async function allDays() {
   const snap = await refs.days().get();
   return snap.docs.map((d) => d.data());
@@ -1767,9 +1799,7 @@ async function allDays() {
 async function makeBackup(kind) {
   viewSettings.backupError = null;
   const pw = document.getElementById("bk-pw")?.value ?? "";
-  const pw2 = document.getElementById("bk-pw2")?.value ?? "";
-  if (pw.length < St.MIN_BACKUP_PASSWORD) { viewSettings.backupError = "La contraseña necesita al menos 8 caracteres."; render(); return; }
-  if (pw !== pw2) { viewSettings.backupError = "Las contraseñas no coinciden."; render(); return; }
+  if (pw.length < St.MIN_BACKUP_PASSWORD) { viewSettings.backupError = "La clave necesita al menos 8 caracteres."; render(); return; }
   try {
     const data = await St.encryptBackup(await backupText(), pw);
     try {
@@ -1784,7 +1814,8 @@ async function makeBackup(kind) {
       return;
     }
     markBackup();
-    showSuccess(kind === "file" ? "Guardaste tu copia de seguridad." : "Copiamos tu copia de seguridad. Pegala en una nota para guardarla.");
+    viewBackup.key = null;
+    showSuccess(kind === "file" ? "Guardaste tu copia de seguridad." : `Copiamos tus datos. ${NEXT_STEP}`);
   } catch {
     flash("error", "No pudimos hacer la copia. Probá de nuevo.");
   }

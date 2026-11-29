@@ -39,7 +39,23 @@ async function open(
     await page.addInitScript({ path: "tests/artifact/fake-claude.js" });
   }
   await page.goto(`${BASE}/`);
+  if (withClaude && consent && fake.canWrite === false) await startFresh(page);
   if (withClaude && consent) await acceptConsentUI(page);
+}
+
+/** On a device with no data, Nutri first asks whether the person already uses it elsewhere. */
+async function startFresh(page: Page) {
+  await expect(page.getByRole("heading", { name: "¡Hola! ¿Ya usaste Nutri?" })).toBeVisible();
+  await page.getByRole("button", { name: "No, es la primera vez" }).click();
+}
+
+/** Makes an encrypted copy from Ajustes → Copia de seguridad and returns its text. */
+async function copyMyData(page: Page, key = "mi-clave-segura") {
+  await page.goto(`${BASE}/#copia`);
+  await page.getByLabel("Elegí una clave (mínimo 8 caracteres)").fill(key);
+  await page.getByRole("button", { name: "Copiar mis datos" }).click();
+  await success(page, /Copiamos tus datos/);
+  return page.evaluate(() => (window as unknown as { __clip: string }).__clip);
 }
 
 /** The consent screen every new person sees first (Ley 25.326). */
@@ -215,13 +231,11 @@ test("ART-01 onboarding → targets → photo → edit → save → today → pr
   await page.getByRole("button", { name: "Descargar comidas (CSV)" }).click();
   await page.getByRole("button", { name: "Descargar mis datos (JSON)" }).click();
   // Encrypted backup: password rules, then the file is unreadable without it
-  await page.getByLabel("Contraseña (mínimo 8 caracteres)").fill("corta");
-  await page.getByLabel("Repetí la contraseña").fill("corta");
-  await page.getByRole("button", { name: "Hacer copia de seguridad" }).click();
-  await expect(page.getByText("La contraseña necesita al menos 8 caracteres.")).toBeVisible();
-  await page.getByLabel("Contraseña (mínimo 8 caracteres)").fill("mi-clave-segura");
-  await page.getByLabel("Repetí la contraseña").fill("mi-clave-segura");
-  await page.getByRole("button", { name: "Hacer copia de seguridad" }).click();
+  await page.getByLabel("Elegí una clave (mínimo 8 caracteres)").fill("corta");
+  await page.getByRole("button", { name: "Descargar como archivo" }).click();
+  await expect(page.getByText("La clave necesita al menos 8 caracteres.")).toBeVisible();
+  await page.getByLabel("Elegí una clave (mínimo 8 caracteres)").fill("mi-clave-segura");
+  await page.getByRole("button", { name: "Descargar como archivo" }).click();
   await success(page, "Guardaste tu copia de seguridad.");
   const files = await page.evaluate(
     () => (window as unknown as { __downloads: { filename: string; data: string }[] }).__downloads,
@@ -434,7 +448,7 @@ test("ART-07 someone Claude won't let save in their account: data on the device,
   await open(page, true, { isOwner: false, canWrite: false });
   await onboard(page);
   await page.getByRole("link", { name: "Hoy" }).click();
-  await expect(page.getByText("Tus datos están guardados solo en este dispositivo.")).toBeVisible();
+  await expect(page.getByText("Tus datos están guardados solo acá.")).toBeVisible();
   await setToggle(page, "Cardio", true);
 
   // Survives a reload (same device)
@@ -448,9 +462,8 @@ test("ART-07 someone Claude won't let save in their account: data on the device,
   await page.getByRole("link", { name: "Ajustes" }).click();
   await expect(page.getByText(/^En este dispositivo\./)).toBeVisible();
   await page.getByRole("link", { name: "Copia de seguridad" }).click();
-  await page.getByLabel("Contraseña (mínimo 8 caracteres)").fill("mi-clave-segura");
-  await page.getByLabel("Repetí la contraseña").fill("mi-clave-segura");
-  await page.getByRole("button", { name: "Hacer copia de seguridad" }).click();
+  await page.getByLabel("Elegí una clave (mínimo 8 caracteres)").fill("mi-clave-segura");
+  await page.getByRole("button", { name: "Descargar como archivo" }).click();
   await success(page, "Guardaste tu copia de seguridad.");
   const backup = await page.evaluate(() =>
     (window as unknown as { __downloads: { filename: string; data: string }[] }).__downloads.at(
@@ -460,33 +473,36 @@ test("ART-07 someone Claude won't let save in their account: data on the device,
   expect(backup.filename).toMatch(/^nutri-copia-\d{4}-\d{2}-\d{2}\.json$/);
   await accessible(page);
   await page.getByRole("link", { name: "Hoy" }).click();
-  await expect(page.getByText("Tus datos están guardados solo en este dispositivo.")).toHaveCount(
-    0,
-  );
+  await expect(page.getByText("Tus datos están guardados solo acá.")).toHaveCount(0);
 
   // Another device: restore from the first screen
   const other = await browser.newPage();
   await open(other, true, { isOwner: false, canWrite: false });
   await expect(other.getByRole("heading", { name: "Contanos de vos" })).toBeVisible();
-  await other.getByText("¿Ya usabas Nutri en otro dispositivo? Restaurá tu copia").click();
+  await other
+    .getByRole("button", { name: "¿Ya usaste Nutri en otro lugar? Traé tus datos" })
+    .click();
+  await other.getByText("¿Tenés la copia como archivo?").click();
   await other.getByLabel("Archivo de copia de Nutri (.json)").setInputFiles({
     name: "copia.json",
     mimeType: "application/json",
     buffer: Buffer.from("no es json"),
   });
-  await other.getByRole("button", { name: "Restaurar" }).click();
-  await expect(other.getByRole("alert")).toContainText("no es una copia de seguridad de Nutri");
+  await other.getByRole("button", { name: "Traer mis datos" }).click();
+  await expect(other.getByRole("alert")).toContainText("no es una copia de Nutri");
+  await other.getByRole("button", { name: "Elegir otro o pegar el texto" }).click();
+  await other.getByText("¿Tenés la copia como archivo?").click();
   await other.getByLabel("Archivo de copia de Nutri (.json)").setInputFiles({
     name: "copia.json",
     mimeType: "application/json",
     buffer: Buffer.from(backup.data),
   });
-  await other.getByLabel("Contraseña de la copia").fill("otra-clave-123");
-  await other.getByRole("button", { name: "Restaurar" }).click();
-  await expect(other.getByRole("alert")).toContainText("La contraseña no es correcta");
-  await other.getByLabel("Contraseña de la copia").fill("mi-clave-segura");
-  await other.getByRole("button", { name: "Restaurar" }).click();
-  await success(other, /Restauramos tu copia/);
+  await other.getByLabel("Clave de la copia").fill("otra-clave-123");
+  await other.getByRole("button", { name: "Traer mis datos" }).click();
+  await expect(other.getByRole("alert")).toContainText("La clave no es correcta");
+  await other.getByLabel("Clave de la copia").fill("mi-clave-segura");
+  await other.getByRole("button", { name: "Traer mis datos" }).click();
+  await success(other, /Trajimos tus datos/);
   await expect(other.getByRole("heading", { name: "Hola, Vir" })).toBeVisible();
   await expect(other.getByRole("button", { name: "Cardio", exact: true })).toHaveAttribute(
     "aria-pressed",
@@ -501,9 +517,7 @@ test("ART-08 someone Claude lets save in their account uses the account", async 
   await page.getByRole("link", { name: "Ajustes" }).click();
   await expect(page.getByText(/^En tu cuenta de Claude\./)).toBeVisible();
   await page.getByRole("link", { name: "Hoy" }).click();
-  await expect(page.getByText("Tus datos están guardados solo en este dispositivo.")).toHaveCount(
-    0,
-  );
+  await expect(page.getByText("Tus datos están guardados solo acá.")).toHaveCount(0);
   const local = await page.evaluate(
     () => Object.keys(localStorage).filter((k) => k.startsWith("nutri:v1:viewer-1:data")).length,
   );
@@ -963,29 +977,46 @@ test("ART-17 device data saved under an earlier id is found and recovered", asyn
   expect(keys.some((k) => k.includes("old-id"))).toBe(false);
 });
 
-test("ART-18 a backup saved as text can be pasted to restore it", async ({ page, browser }) => {
-  await open(page);
+test("ART-18 data from the Claude app reaches the browser by copy and paste, with no sign-up", async ({
+  page,
+  browser,
+}) => {
+  // Where the data was entered (e.g. the Claude app)
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, "clipboard", {
+      value: {
+        writeText: async (t: string) => {
+          (window as unknown as { __clip: string }).__clip = t;
+        },
+      },
+    });
+  });
+  await open(page, true, { isOwner: false, canWrite: false });
   await onboard(page);
-  await page.goto(`${BASE}/#copia`);
-  await page.getByLabel("Contraseña (mínimo 8 caracteres)").fill("mi-clave-segura");
-  await page.getByLabel("Repetí la contraseña").fill("mi-clave-segura");
-  await page.getByRole("button", { name: "Hacer copia de seguridad" }).click();
-  await success(page, "Guardaste tu copia de seguridad.");
-  const text = await page.evaluate(
-    () => (window as unknown as { __downloads: { data: string }[] }).__downloads.at(-1)!.data,
-  );
+  const text = await copyMyData(page);
+  expect(text).toContain("nutri-backup-encrypted");
 
-  const other = await browser.newPage();
-  await open(other, true, { isOwner: false, canWrite: false });
-  await other.getByText("¿Ya usabas Nutri en otro dispositivo? Restaurá tu copia").click();
-  await other.getByText("¿Guardaste la copia como texto? Pegala acá").click();
-  await other.getByLabel("Texto de la copia de seguridad").fill(text);
-  await other.getByRole("button", { name: "Usar el texto pegado" }).click();
-  await other.getByLabel("Contraseña de la copia").fill("mi-clave-segura");
-  await other.getByRole("button", { name: "Restaurar" }).click();
-  await success(other, /Restauramos tu copia/);
+  // Same account, another place (the browser): nothing here yet
+  const place = await browser.newContext();
+  const other = await place.newPage();
+  await open(other, true, { isOwner: false, canWrite: false }, { consent: false });
+  await expect(other.getByRole("heading", { name: "¡Hola! ¿Ya usaste Nutri?" })).toBeVisible();
+  await accessible(other);
+  await other.getByRole("button", { name: "Sí, ya lo usé: traer mis datos" }).click();
+  await acceptConsentUI(other);
+  await expect(other.getByRole("heading", { name: "Traé tus datos" })).toBeVisible();
+  await accessible(other);
+  await other.getByLabel("Pegá acá tus datos").fill(text.slice(0, 200));
+  await other.getByLabel("Clave de la copia").fill("mi-clave-segura");
+  await other.getByRole("button", { name: "Traer mis datos" }).click();
+  await expect(other.getByRole("alert")).toContainText("Revisá que pegaste todo el texto");
+  await other.getByLabel("Pegá acá tus datos").fill(text);
+  await other.getByLabel("Clave de la copia").fill("mi-clave-segura");
+  await other.getByRole("button", { name: "Traer mis datos" }).click();
+  await success(other, /Trajimos tus datos/);
   await expect(other.getByRole("heading", { name: "Hola, Vir" })).toBeVisible();
-  await other.close();
+  await expect(other.getByRole("heading", { name: "Contanos de vos" })).toHaveCount(0);
+  await place.close();
 });
 
 test("ART-19 every physical activity question is optional in onboarding", async ({ page }) => {
@@ -1078,13 +1109,13 @@ test("ART-21 when the phone blocks copying, the backup text is shown to copy by 
   await onboard(page);
   await page.goto(`${BASE}/#ajustes`);
   await page.getByRole("link", { name: "Copia de seguridad" }).click();
-  await page.getByLabel("Contraseña (mínimo 8 caracteres)").fill("mi-clave-segura");
-  await page.getByLabel("Repetí la contraseña").fill("mi-clave-segura");
-  await page.getByRole("button", { name: "Copiar copia de seguridad" }).click();
-  const box = page.getByLabel("Tu copia de seguridad (cifrada)");
+  await page.getByLabel("Elegí una clave (mínimo 8 caracteres)").fill("mi-clave-segura");
+  await page.getByRole("button", { name: "Copiar mis datos" }).click();
+  const box = page.getByLabel("Tus datos (protegidos con tu clave)");
   await expect(box).toBeVisible();
   expect(await box.inputValue()).toContain("nutri-backup-encrypted");
   await accessible(page);
-  await page.getByRole("button", { name: "Ya la guardé" }).click();
-  await success(page, /guardaste tu copia/);
+  await expect(page.getByRole("button", { name: "Descargar como archivo" })).toHaveCount(0);
+  await page.getByRole("button", { name: "Ya lo copié" }).click();
+  await success(page, /Ahora abrí Nutri en el otro lugar/);
 });
