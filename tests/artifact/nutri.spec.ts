@@ -510,3 +510,47 @@ test("ART-11 photo: camera and photo library are separate buttons (iPhone needs 
   await expect(page.getByText("Elegir otra de la galería")).toBeVisible();
   await accessible(page);
 });
+
+test("ART-12 no screen shows a stray 'null' or 'undefined'", async ({ page }) => {
+  await open(page);
+  const clean = async (where: string) => {
+    const text = await page.locator("#app").innerText();
+    expect(text, where).not.toMatch(/\bnull\b|\bundefined\b|NaN/);
+  };
+  await clean("onboarding");
+  await onboard(page);
+  for (const hash of [
+    "#hoy",
+    "#foto",
+    "#ideas",
+    "#progreso",
+    "#objetivos",
+    "#ajustes",
+    "#perfil",
+  ]) {
+    await page.goto(`${BASE}/${hash}`);
+    await expect(page.locator("#app h1")).toBeVisible();
+    await clean(hash);
+  }
+  await page.goto(`${BASE}/#foto`);
+  await page.locator("#photo").setInputFiles(photo);
+  await clean("photo picked");
+  await page.getByRole("button", { name: "Analizar foto" }).click();
+  await expect(page.getByRole("heading", { name: "Revisá y corregí" })).toBeVisible();
+  await clean("review");
+  await page.getByRole("button", { name: "Descartar" }).click();
+  await page.goto(`${BASE}/#foto`);
+  await page.getByRole("button", { name: "Cargar a mano" }).click();
+  await clean("manual");
+  await page.getByRole("button", { name: "Guardar comida" }).click();
+  await clean("manual with error");
+  await page.goto(`${BASE}/#ideas`);
+  await page.getByRole("button", { name: "Sugerime 3 ideas" }).click();
+  await expect(
+    page.getByRole("region", { name: "Ideas sugeridas" }).getByRole("article"),
+  ).toHaveCount(3);
+  await clean("ideas");
+  await page.goto(`${BASE}/#objetivos`);
+  await page.getByText("¿Cómo se calcula?").click();
+  await clean("how it works");
+});

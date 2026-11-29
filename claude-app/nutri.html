@@ -182,6 +182,8 @@ function h(tag, attrs = {}, ...children) {
 }
 const newId = () =>
   globalThis.crypto?.randomUUID?.() ?? `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+/** Like el.append(), but skips null/false: append(null) would print the text "null". */
+const appendAll = (el, ...children) => el.append(...children.flat().filter((c) => c !== null && c !== undefined && c !== false));
 const alertBox = (kind, text) => h("div", { class: `alert ${kind}`, role: kind === "error" ? "alert" : "status" }, text);
 const field = (id, label, input, hint, error) =>
   h("div", { class: "field" },
@@ -646,7 +648,7 @@ function viewMeal() {
       "aria-describedby": "photo-hint", onchange: (e) => pickPhoto(e.target.files?.[0]) });
     const gallery = h("input", { type: "file", accept: "image/*", id: "photo",
       "aria-describedby": "photo-hint", onchange: (e) => pickPhoto(e.target.files?.[0]) });
-    wrap.append(
+    appendAll(wrap, 
       S.photo ? h("img", { class: "preview", src: S.photo.url, alt: "Vista previa de tu foto" }) : null,
       h("div", { class: "photo-row" },
         h("label", { class: "photo-pick", for: "photo-camera" }, S.photo ? "Sacar otra foto" : "Sacar foto", camera),
@@ -731,7 +733,7 @@ function viewReview() {
 
   const list = h("div", { class: "stack" });
   d.items.forEach((item, idx) => list.append(itemEditor(item, idx)));
-  wrap.append(list,
+  appendAll(wrap, list,
     h("button", { type: "button", onclick: () => { d.items.push({ ...L.emptyItem(), amountText: "1" }); render(); } }, "+ Agregar alimento"),
     h("p", { class: "alert info", "aria-live": "polite", id: "meal-total" }, `Total de esta comida: ${summaryText(d.items)}`),
     d.error ? alertBox("error", d.error) : null,
