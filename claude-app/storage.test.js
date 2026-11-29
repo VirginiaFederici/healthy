@@ -156,3 +156,50 @@ describe("backup files", () => {
     expect(parseBackup(text).ok).toBe(false);
   });
 });
+
+describe("password-protected backups", async () => {
+  const { encryptBackup, decryptBackup, isEncryptedBackup } = await import("./storage.js");
+  const fast = { iterations: 100_000 };
+  const secret = JSON.stringify({ profile: { display_name: "Vir", weight_kg: 62 } });
+
+  it("round-trips with the right password and hides the content", async () => {
+    const file = await encryptBackup(secret, "contraseña-segura", fast);
+    expect(isEncryptedBackup(file)).toBe(true);
+    expect(file).not.toContain("Vir");
+    expect(file).not.toContain("62");
+    expect(await decryptBackup(file, "contraseña-segura")).toBe(secret);
+  });
+
+  it("each backup is different even with the same password (random salt and IV)", async () => {
+    const a = await encryptBackup(secret, "contraseña-segura", fast);
+    const b = await encryptBackup(secret, "contraseña-segura", fast);
+    expect(JSON.parse(a).data).not.toBe(JSON.parse(b).data);
+  });
+
+  it("rejects a wrong password, a tampered file and garbage", async () => {
+    const file = await encryptBackup(secret, "contraseña-segura", fast);
+    await expect(decryptBackup(file, "otra-contraseña")).rejects.toMatchObject({
+      code: "bad_password",
+    });
+    const o = JSON.parse(file);
+    const bytes = atob(o.data).split("");
+    bytes[5] = String.fromCharCode(bytes[5].charCodeAt(0) ^ 1);
+    o.data = btoa(bytes.join(""));
+    await expect(decryptBackup(JSON.stringify(o), "contraseña-segura")).rejects.toMatchObject({
+      code: "bad_password",
+    });
+    await expect(decryptBackup("hola", "x")).rejects.toMatchObject({ code: "corrupt" });
+    await expect(
+      decryptBackup(JSON.stringify({ ...o, kdf: { ...o.kdf, iterations: 1 } }), "x"),
+    ).rejects.toMatchObject({ code: "corrupt" });
+  });
+
+  it("refuses short passwords", async () => {
+    await expect(encryptBackup(secret, "1234567")).rejects.toMatchObject({ code: "weak_password" });
+  });
+
+  it("the real setting uses 600.000 iterations", async () => {
+    const file = await encryptBackup("x", "contraseña-segura");
+    expect(JSON.parse(file).kdf.iterations).toBe(600_000);
+  });
+});

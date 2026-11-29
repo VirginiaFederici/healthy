@@ -283,3 +283,22 @@ Workouts per day were already unlimited, but weights counted as one fixed 1-hour
 gym-day extra (kcal and carbs over the rest day) is scaled by the total logged weights minutes
 (e.g. 60 + 30 min → ×1.5), keeping any targets the person edited; every cardio session adds its
 own energy; Pilates/yoga add nothing. Without logged workouts, the usual gym/cardio day values apply.
+
+## D-025 · Privacy and security, aligned with Ley 25.326 (2026-11-29, PO approved)
+
+- **Consent first** (arts. 5, 7, 12): a screen with three required checkboxes (health data, storage
+  and processing in the US by Anthropic, terms of use) before anything is stored. The record
+  (version + date + mode) is kept in the profile; a new `CONSENT_VERSION` asks everyone again with
+  the boxes unticked. Declining stores nothing; "Borrar todos mis datos" withdraws consent.
+- **Privacy notice and terms** in `claude-app/privacy.js`, readable before accepting and from
+  Ajustes, with the art. 14 inc. 3 and AAIP legends. Terms make each person responsible for their
+  own data and decisions (PO request) while stating that Ley 25.326 and Ley 24.240 rights remain.
+  Drafts for legal review: see the "Privacidad y seguridad (para revisión legal)" doc.
+- **Encrypted backups:** AES-256-GCM with a key from PBKDF2-SHA-256 (600,000 iterations), random salt
+  and IV, password never stored; tampering or a wrong password fails. The readable export stays,
+  labelled as the access right and as unprotected.
+- **Data minimisation for Apple Health:** steps/energy, workouts and weight by default; sleep and
+  resting heart rate only if chosen.
+- **Supply chain:** the zip library is loaded with Subresource Integrity (sha384) and crossorigin.
+- **Tests:** consent gating, re-consent, decline, privacy pages, XSS payloads from people and from
+  Claude, encrypted backup round trip/tamper/wrong password, SRI attribute.

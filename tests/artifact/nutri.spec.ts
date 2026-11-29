@@ -3,7 +3,8 @@ import { strToU8, zipSync } from "fflate";
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
 
-const BASE = "http://nutri.test";
+// https, like claude.ai: Web Crypto (encrypted backups) only exists on secure pages.
+const BASE = "https://nutri.test";
 const PAGE = readFileSync("claude-app/nutri.html", "utf8");
 // The artifact tool wraps the page in this skeleton when publishing.
 const SKELETON = `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"></head><body>${PAGE}</body></html>`;
@@ -12,12 +13,13 @@ async function open(
   page: Page,
   withClaude = true,
   fake: { isOwner?: boolean; canWrite?: boolean } = {},
+  { consent = true }: { consent?: boolean } = {},
 ) {
   await page.route(`${BASE}/**`, (route) => {
     const path = new URL(route.request().url()).pathname;
     if (path === "/" || path === "/index.html")
       return route.fulfill({ contentType: "text/html", body: SKELETON });
-    if (["/logic.js", "/ideas.js", "/storage.js", "/health.js"].includes(path))
+    if (["/logic.js", "/ideas.js", "/storage.js", "/health.js", "/privacy.js"].includes(path))
       return route.fulfill({
         contentType: "text/javascript",
         body: readFileSync(`claude-app${path}`, "utf8"),
@@ -37,6 +39,22 @@ async function open(
     await page.addInitScript({ path: "tests/artifact/fake-claude.js" });
   }
   await page.goto(`${BASE}/`);
+  if (withClaude && consent) await acceptConsentUI(page);
+}
+
+/** The consent screen every new person sees first (Ley 25.326). */
+async function acceptConsentUI(page: Page) {
+  await expect(
+    page.getByRole("heading", { name: /Antes de empezar|Actualizamos cómo cuidamos tus datos/ }),
+  ).toBeVisible();
+  const accept = page.getByRole("button", { name: "Acepto y continúo" });
+  await expect(accept).toBeDisabled();
+  for (const box of await page
+    .getByRole("group", { name: "Tu consentimiento" })
+    .getByRole("checkbox")
+    .all())
+    await box.check();
+  await accept.click();
 }
 
 async function accessible(page: Page) {
@@ -193,6 +211,14 @@ test("ART-01 onboarding → targets → photo → edit → save → today → pr
   // Export
   await page.getByRole("link", { name: "Ajustes" }).click();
   await page.getByRole("button", { name: "Descargar comidas (CSV)" }).click();
+  await page.getByRole("button", { name: "Descargar mis datos (JSON)" }).click();
+  // Encrypted backup: password rules, then the file is unreadable without it
+  await page.getByLabel("Contraseña (mínimo 8 caracteres)").fill("corta");
+  await page.getByLabel("Repetí la contraseña").fill("corta");
+  await page.getByRole("button", { name: "Hacer copia de seguridad" }).click();
+  await expect(page.getByText("La contraseña necesita al menos 8 caracteres.")).toBeVisible();
+  await page.getByLabel("Contraseña (mínimo 8 caracteres)").fill("mi-clave-segura");
+  await page.getByLabel("Repetí la contraseña").fill("mi-clave-segura");
   await page.getByRole("button", { name: "Hacer copia de seguridad" }).click();
   await success(page, "Guardaste tu copia de seguridad.");
   const files = await page.evaluate(
@@ -200,16 +226,23 @@ test("ART-01 onboarding → targets → photo → edit → save → today → pr
   );
   expect(files.map((f) => f.filename.replace(/\d{4}-\d{2}-\d{2}/, "D"))).toEqual([
     "nutri-comidas-D.csv",
+    "nutri-datos-D.json",
     "nutri-copia-D.json",
   ]);
   expect(files[0].data).toContain("huevo duro");
   expect(JSON.parse(files[1].data).profile.display_name).toBe("Vir");
+  expect(JSON.parse(files[2].data).format).toBe("nutri-backup-encrypted");
+  // Ciphertext is random base64, so check for readable fields rather than short words
+  expect(files[2].data).not.toContain("display_name");
+  expect(files[2].data).not.toContain("huevo duro");
+  expect(files[2].data).not.toContain("targets");
   await accessible(page);
 
   // Delete everything (with in-page confirmation)
   await page.getByRole("button", { name: "Borrar todos mis datos" }).click();
   await page.getByRole("button", { name: "Sí, borrar todo" }).click();
-  await expect(page.getByRole("heading", { name: "Contanos de vos" })).toBeVisible();
+  // Deleting everything withdraws consent: a new start asks again
+  await expect(page.getByRole("heading", { name: "Antes de empezar" })).toBeVisible();
   const left = await page.evaluate(
     () => (window as unknown as { __store: Map<string, unknown> }).__store.size,
   );
@@ -411,6 +444,8 @@ test("ART-07 someone Claude won't let save in their account: data on the device,
 
   await page.getByRole("link", { name: "Ajustes" }).click();
   await expect(page.getByText(/^En este dispositivo\./)).toBeVisible();
+  await page.getByLabel("Contraseña (mínimo 8 caracteres)").fill("mi-clave-segura");
+  await page.getByLabel("Repetí la contraseña").fill("mi-clave-segura");
   await page.getByRole("button", { name: "Hacer copia de seguridad" }).click();
   await success(page, "Guardaste tu copia de seguridad.");
   const backup = await page.evaluate(() =>
@@ -435,12 +470,18 @@ test("ART-07 someone Claude won't let save in their account: data on the device,
     mimeType: "application/json",
     buffer: Buffer.from("no es json"),
   });
+  await other.getByRole("button", { name: "Restaurar" }).click();
   await expect(other.getByRole("alert")).toContainText("no es una copia de seguridad de Nutri");
   await other.getByLabel("Archivo de copia de Nutri (.json)").setInputFiles({
     name: "copia.json",
     mimeType: "application/json",
     buffer: Buffer.from(backup.data),
   });
+  await other.getByLabel("Contraseña de la copia").fill("otra-clave-123");
+  await other.getByRole("button", { name: "Restaurar" }).click();
+  await expect(other.getByRole("alert")).toContainText("La contraseña no es correcta");
+  await other.getByLabel("Contraseña de la copia").fill("mi-clave-segura");
+  await other.getByRole("button", { name: "Restaurar" }).click();
   await success(other, /Restauramos tu copia/);
   await expect(other.getByRole("heading", { name: "Hola, Vir" })).toBeVisible();
   await expect(other.getByRole("button", { name: "Cardio", exact: true })).toHaveAttribute(
@@ -618,10 +659,7 @@ test("ART-13 Apple Health import: summary, workouts, weights, habit suggestion; 
   await page
     .getByLabel("Elegir export.zip")
     .setInputFiles({ name: "export.zip", mimeType: "application/zip", buffer: healthZip() });
-  await success(
-    page,
-    /Importamos 56 días de pasos, 24 entrenamientos, 8 pesos y 56 noches de sueño\./,
-  );
+  await success(page, /Importamos 56 días de pasos, 24 entrenamientos y 8 pesos\./);
   await expect(
     page.getByRole("heading", { name: "Tus datos reales de las últimas 8 semanas" }),
   ).toBeVisible();
@@ -655,7 +693,7 @@ test("ART-13 Apple Health import: summary, workouts, weights, habit suggestion; 
   // Progress shows the imported week and weights
   await page.goto(`${BASE}/#progreso`);
   await expect(page.getByText("Pasos por día: 11.000")).toBeVisible();
-  await expect(page.getByText("Sueño por noche: 7 h")).toBeVisible();
+  await expect(page.getByText(/Sueño por noche/)).toHaveCount(0); // not chosen → not imported
   await expect(page.getByText(/61,8 kg · Apple Health/).first()).toBeVisible();
 });
 
@@ -742,4 +780,125 @@ test("ART-16 unlimited workouts per day, and every one counts", async ({ page })
   await page.getByRole("button", { name: "Borrar Correr de 30 minutos" }).click();
   await expect(list).toHaveCount(4);
   await accessible(page);
+});
+
+test("SEC-A1 consent: nothing is saved until all three items are accepted; declining stores nothing", async ({
+  page,
+}) => {
+  await open(page, true, {}, { consent: false });
+  await expect(page.getByRole("heading", { name: "Antes de empezar" })).toBeVisible();
+  await expect(page.getByRole("navigation", { name: "Navegación principal" })).toBeHidden();
+  const accept = page.getByRole("button", { name: "Acepto y continúo" });
+  const boxes = page.getByRole("group", { name: "Tu consentimiento" }).getByRole("checkbox");
+  await expect(boxes).toHaveCount(3);
+  await boxes.nth(0).check();
+  await boxes.nth(1).check();
+  await expect(accept).toBeDisabled(); // terms still missing
+  await page.getByRole("button", { name: "No acepto" }).click();
+  await expect(page.getByText("Sin tu consentimiento Nutri no guarda ningún dato.")).toBeVisible();
+  expect(
+    await page.evaluate(
+      () => (window as unknown as { __store: Map<string, unknown> }).__store.size,
+    ),
+  ).toBe(0);
+  await accessible(page);
+
+  // The notice and terms can be read before accepting
+  await page.getByRole("link", { name: "aviso de privacidad" }).click();
+  await expect(page.getByRole("heading", { name: "Aviso de privacidad" })).toBeVisible();
+  await expect(page.getByText(/AGENCIA DE ACCESO A LA INFORMACIÓN PÚBLICA/)).toBeVisible();
+  await expect(page.getByText(/Estados Unidos/).first()).toBeVisible();
+  await accessible(page);
+  await page.getByRole("button", { name: "Volver" }).click();
+  await page.getByRole("link", { name: "términos de uso" }).click();
+  await expect(page.getByRole("heading", { name: "Términos de uso" })).toBeVisible();
+  await expect(page.getByText(/Ley 24\.240/)).toBeVisible();
+  await page.getByRole("button", { name: "Volver" }).click();
+
+  // Accept → onboarding → the consent is stored with the profile
+  await acceptConsentUI(page);
+  await onboard(page);
+  const consent = await page.evaluate(() => {
+    const s = (window as unknown as { __store: Map<string, { consent: Record<string, unknown> }> })
+      .__store;
+    return [...s.entries()].find(([p]) => p.endsWith("/profile"))![1].consent;
+  });
+  expect(consent).toMatchObject({
+    health: true,
+    transfer: true,
+    terms: true,
+    version: expect.any(String),
+  });
+});
+
+test("SEC-A2 a person who accepted an older version is asked again", async ({ page }) => {
+  await open(page);
+  await onboard(page);
+  await page.evaluate(async () => {
+    const w = window as unknown as {
+      __store: Map<string, { consent: { version: string } }>;
+      claude: {
+        use: (n: string) => Promise<{ doc: (p: string) => { set: (b: unknown) => Promise<void> } }>;
+      };
+    };
+    const [path, profile] = [...w.__store.entries()].find(([p]) => p.endsWith("/profile"))!;
+    const db = await w.claude.use("db");
+    await db.doc(path).set({ ...profile, consent: { ...profile.consent, version: "2020-01-01" } });
+  });
+  await expect(
+    page.getByRole("heading", { name: "Actualizamos cómo cuidamos tus datos" }),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "No acepto" }).click();
+  await expect(page.getByRole("button", { name: "Borrar todos mis datos" })).toBeVisible();
+  await acceptConsentUI(page);
+  await success(page, "Gracias. Guardamos tu consentimiento.");
+  await expect(page.getByRole("heading", { name: "Tus objetivos diarios" })).toBeVisible();
+});
+
+test("SEC-A3 code typed by a person or returned by Claude is shown as text, never run", async ({
+  page,
+}) => {
+  await open(page);
+  const evil = '<img src=x onerror="window.__pwned=1"><script>window.__pwned=1</script>';
+  await onboard(page);
+  await page.goto(`${BASE}/#perfil`);
+  await page.getByLabel(/Cómo querés que te llamemos/).fill(evil.slice(0, 60));
+  await page.getByLabel("Comidas que no te gustan").fill(evil);
+  await page.getByRole("button", { name: "Guardar mis datos" }).click();
+  await success(page, "Guardamos tus datos.");
+  await page.goto(`${BASE}/#hoy`);
+  await expect(page.locator("#app h1")).toContainText("<img src=x");
+  // Claude's answer with HTML/JS in it
+  await page.goto(`${BASE}/#foto`);
+  await page.locator("#photo").setInputFiles(photo);
+  await page.getByLabel(/Nota/).fill("xss-test");
+  await page.getByRole("button", { name: "Analizar foto" }).click();
+  await expect(page.getByRole("heading", { name: "Revisá y corregí" })).toBeVisible();
+  await expect(page.getByText(/<img src=x onerror/).first()).toBeVisible();
+  await page.getByRole("button", { name: "Guardar comida" }).click();
+  await success(page, "Guardamos tu comida.");
+  await page.goto(`${BASE}/#ajustes`);
+  await page.goto(`${BASE}/#ideas`);
+  await page.getByRole("button", { name: "Sugerime 3 ideas" }).click();
+  await expect(
+    page.getByRole("region", { name: "Ideas sugeridas" }).getByRole("article"),
+  ).toHaveCount(3);
+  expect(
+    await page.evaluate(() => (window as unknown as { __pwned?: number }).__pwned),
+  ).toBeUndefined();
+  expect(await page.locator("#app img[src='x']").count()).toBe(0);
+  expect(await page.locator("#app script").count()).toBe(0);
+});
+
+test("SEC-A4 the zip library is loaded with an integrity check", async ({ page }) => {
+  await open(page);
+  await onboard(page);
+  await page.goto(`${BASE}/#ajustes`);
+  await page
+    .getByLabel("Elegir export.zip")
+    .setInputFiles({ name: "export.zip", mimeType: "application/zip", buffer: healthZip() });
+  await success(page, /Importamos/);
+  const script = page.locator('script[src*="fflate"]');
+  await expect(script).toHaveAttribute("integrity", /^sha384-/);
+  await expect(script).toHaveAttribute("crossorigin", "anonymous");
 });

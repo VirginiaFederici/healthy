@@ -262,3 +262,36 @@ describe("habits from the last 8 weeks", () => {
     expect(H.suggestHabits(manual, today).stepsBand).toBe("lt5k");
   });
 });
+
+describe("only the chosen data types are imported", () => {
+  const xml = wrap(`
+${rec("HKQuantityTypeIdentifierStepCount", "2026-11-28 08:00:00 -0300", "2026-11-28 09:00:00 -0300", 5000)}
+<Record type="HKCategoryTypeIdentifierSleepAnalysis" sourceName="Watch" startDate="2026-11-27 23:30:00 -0300" endDate="2026-11-28 06:30:00 -0300" value="HKCategoryValueSleepAnalysisAsleepCore"/>
+<Record type="HKQuantityTypeIdentifierRestingHeartRate" sourceName="Watch" unit="count/min" startDate="2026-11-28 10:00:00 -0300" endDate="2026-11-28 10:00:00 -0300" value="58"/>
+<Record type="HKQuantityTypeIdentifierBodyMass" sourceName="B" unit="kg" startDate="2026-11-28 07:00:00 -0300" endDate="2026-11-28 07:00:00 -0300" value="62"/>
+<Workout workoutActivityType="HKWorkoutActivityTypeRunning" duration="30" durationUnit="min" startDate="2026-11-28 18:00:00 -0300" endDate="2026-11-28 18:30:00 -0300"/>`);
+  const runWith = (include) => {
+    const agg = H.createHealthAggregator({ timeZone: TZ, since: "2000-01-01", include });
+    const p = H.createHealthParser(agg);
+    p.feed(xml);
+    p.end();
+    return agg.result();
+  };
+  it("defaults leave sleep and heart rate out", () => {
+    const r = runWith(H.DEFAULT_HEALTH_TYPES);
+    expect(r.days[0]).toMatchObject({ steps: 5000 });
+    expect(r.days[0].sleep_min).toBeUndefined();
+    expect(r.days[0].resting_hr).toBeUndefined();
+    expect(r.days[0].workouts).toHaveLength(1);
+    expect(r.weights).toHaveLength(1);
+  });
+  it("only steps", () => {
+    const r = runWith(["steps"]);
+    expect(r.days[0].workouts).toHaveLength(0);
+    expect(r.weights).toHaveLength(0);
+  });
+  it("everything when chosen", () => {
+    const r = runWith(Object.keys(H.HEALTH_TYPES));
+    expect(r.days[0]).toMatchObject({ sleep_min: 420, resting_hr: 58 });
+  });
+});
