@@ -12,7 +12,7 @@ const SKELETON = `<!doctype html><html><head><meta charset="utf-8"><meta name="v
 async function open(
   page: Page,
   withClaude = true,
-  fake: { isOwner?: boolean; canWrite?: boolean } = {},
+  fake: { isOwner?: boolean; canWrite?: boolean; noDownloads?: boolean } = {},
   { consent = true }: { consent?: boolean } = {},
 ) {
   await page.route(`${BASE}/**`, (route) => {
@@ -986,4 +986,105 @@ test("ART-18 a backup saved as text can be pasted to restore it", async ({ page,
   await success(other, /Restauramos tu copia/);
   await expect(other.getByRole("heading", { name: "Hola, Vir" })).toBeVisible();
   await other.close();
+});
+
+test("ART-19 every physical activity question is optional in onboarding", async ({ page }) => {
+  await open(page);
+  await page.getByLabel("Año de nacimiento").fill("1990");
+  await page.getByRole("radio", { name: "Femenino" }).check();
+  await page.getByLabel("Altura (cm)").fill("165");
+  await page.getByLabel("Peso (kg)").fill("60");
+  await expect(page.getByText("Todo es opcional: marcá solo lo que hacés.")).toBeVisible();
+  await expect(page.getByRole("radio", { name: "45 min" })).not.toBeChecked();
+  await page.getByRole("button", { name: "Calcular mis objetivos" }).click();
+  await success(page, /Calculamos tus objetivos/);
+  await page.goto(`${BASE}/#perfil`);
+  // No steps chosen: the lowest band, so targets don't overshoot.
+  await expect(page.getByRole("radio", { name: "Menos de 5.000" })).toBeChecked();
+});
+
+test("ART-20 device data moves to the Claude account once the guest can save there", async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    if (localStorage.getItem("seeded")) return;
+    localStorage.setItem("seeded", "1");
+    const r = (min: number, max: number) => ({ min, max });
+    const profile = {
+      display_name: "Ana",
+      birth_year: 1990,
+      sex: "female",
+      height_cm: 165,
+      weight_kg: 60,
+      steps_band: "8k_12k",
+      gym_weekdays: [],
+      cardio_weekdays: [],
+      meatless_weekdays: [],
+      targets_source: "computed",
+      targets: {
+        kcalRest: r(2000, 2200),
+        kcalGym: r(2200, 2400),
+        protein: r(95, 120),
+        carbsRest: r(240, 290),
+        carbsGym: r(290, 340),
+        fat: r(55, 80),
+        fiber: r(25, 35),
+        proteinPerMeal: r(25, 35),
+      },
+      consent: {
+        version: "2026-11-29",
+        accepted_at: "2026-11-29T10:00:00Z",
+        mode: "device",
+        health: true,
+        transfer: true,
+        terms: true,
+      },
+    };
+    const ns = "nutri:v1:viewer-1:data/users/viewer-1/";
+    localStorage.setItem(`${ns}profile`, JSON.stringify(profile));
+    localStorage.setItem(
+      `${ns}profile/days/2026-11-28`,
+      JSON.stringify({ date: "2026-11-28", meals: [] }),
+    );
+  });
+  await open(page, true, { isOwner: false, canWrite: true }, { consent: false });
+  await expect(
+    page.getByRole("heading", { name: "Pasá tus datos a tu cuenta de Claude" }),
+  ).toBeVisible();
+  await accessible(page);
+  await page.getByRole("button", { name: "Pasar los datos de Ana a mi cuenta" }).click();
+  await success(page, /Pasamos tus datos a tu cuenta de Claude: 1 días/);
+  // Where the data lives changed, so consent is asked again, for the account.
+  await expect(page.getByText(/se guarden en mi cuenta de Claude/)).toBeVisible();
+  await acceptConsentUI(page);
+  await expect(page.getByRole("heading", { name: "Hola, Ana" })).toBeVisible();
+  const left = await page.evaluate(() =>
+    Object.keys(localStorage).filter((k) => k.startsWith("nutri:v1:viewer-1:data/")),
+  );
+  expect(left).toEqual([]);
+  await page.goto(`${BASE}/#ajustes`);
+  await expect(page.locator("#app-version")).toHaveText(/tus datos están en tu cuenta de Claude/);
+});
+
+test("ART-21 when the phone blocks copying, the backup text is shown to copy by hand", async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, "clipboard", {
+      value: { writeText: () => Promise.reject(new Error("blocked")) },
+    });
+  });
+  await open(page, true, { isOwner: false, canWrite: false, noDownloads: true });
+  await onboard(page);
+  await page.goto(`${BASE}/#ajustes`);
+  await page.getByRole("link", { name: "Copia de seguridad" }).click();
+  await page.getByLabel("Contraseña (mínimo 8 caracteres)").fill("mi-clave-segura");
+  await page.getByLabel("Repetí la contraseña").fill("mi-clave-segura");
+  await page.getByRole("button", { name: "Copiar copia de seguridad" }).click();
+  const box = page.getByLabel("Tu copia de seguridad (cifrada)");
+  await expect(box).toBeVisible();
+  expect(await box.inputValue()).toContain("nutri-backup-encrypted");
+  await accessible(page);
+  await page.getByRole("button", { name: "Ya la guardé" }).click();
+  await success(page, /guardaste tu copia/);
 });

@@ -217,6 +217,8 @@ const SAMPLE_ERRORS = {
 const sampleError = (code) => SAMPLE_ERRORS[code] ?? SAMPLE_ERRORS.upstream_error;
 
 // ------------------------------------------------------------------ state
+/** Shown in Ajustes so we can tell which version someone has open. Bump on every publish. */
+const APP_VERSION = "14";
 const S = {
   db: null, sample: null, downloads: null, uid: null, imagesOk: false,
   profile: undefined,        // undefined = loading, null = none yet
@@ -287,6 +289,16 @@ async function boot() {
   S.backupKey = `nutri:v1:${S.uid}:last-backup`;
   S.local = local; S.deviceDb = deviceDb;
   if (S.mode === "device" && !deviceDb.hasData()) S.foreign = St.otherDeviceProfiles(local, S.uid);
+  // Claude now lets this person save in their account, but their data is still on this device
+  // (from before they could): offer to move it, so it follows them to every device.
+  if (S.mode === "account" && local) {
+    const inAccount = await refs.profile().get().then((p) => p.exists).catch(() => true);
+    if (!inAccount) {
+      const own = deviceDb?.hasData() ? [{ ns: S.uid, name: deviceProfileName(local, S.uid) }] : [];
+      const found = [...own, ...St.otherDeviceProfiles(local, S.uid)];
+      if (found.length) S.move = found;
+    }
+  }
   if (sample) {
     const limits = await sample.limits().catch(() => null);
     S.imagesOk = Boolean(limits?.images);
@@ -414,7 +426,10 @@ async function restoreBackup(r, password) {
   }
   const parsed = St.parseBackup(text);
   if (!parsed.ok) { viewSettings.restoreError = "Ese archivo no es una copia de seguridad de Nutri, o está dañado."; render(); return; }
-  const { profile, days, measurements } = parsed.data;
+  const { days, measurements } = parsed.data;
+  // A copy made where the data lived elsewhere keeps the consent just given for this storage.
+  const profile = P.hasCurrentConsent(parsed.data.profile, S.mode) || !S.consentAccepted
+    ? parsed.data.profile : { ...parsed.data.profile, consent: S.consentAccepted };
   try {
     for (const d of days) await write(() => refs.day(d.date).set({ ...d, meals: d.meals ?? [] }));
     await write(() => refs.measurements().set({ entries: measurements }));
@@ -456,6 +471,11 @@ function render() {
     show(viewForeign());
     return;
   }
+  if (S.move?.length) {
+    $tabs.hidden = true;
+    show(viewMove());
+    return;
+  }
   if (route() === "privacidad" || route() === "terminos") {
     $tabs.hidden = true;
     show(route() === "privacidad" ? viewPrivacy() : viewTerms());
@@ -463,7 +483,7 @@ function render() {
   }
   // Ley 25.326 arts. 5-7 and 12: explicit consent before any health data is stored, and again
   // when the wording changes.
-  if (!(S.profile ? P.hasCurrentConsent(S.profile) : S.consentAccepted)) {
+  if (!(S.profile ? P.hasCurrentConsent(S.profile, S.mode) : S.consentAccepted)) {
     $tabs.hidden = true;
     show(viewConsent());
     return;
@@ -522,6 +542,34 @@ async function acceptConsent() {
     showSuccess("Gracias. Guardamos tu consentimiento.");
   }
   catch (e) { flash("error", dbError(e)); }
+  render();
+}
+
+function deviceProfileName(storage, ns) {
+  try { return JSON.parse(storage.getItem(`nutri:v1:${ns}:data/users/${ns}/profile`))?.display_name || ""; }
+  catch { return ""; }
+}
+
+/** Data saved on this device before Claude let this person save in their account. */
+function viewMove() {
+  return h("div", { class: "stack" },
+    h("h1", {}, "Pasá tus datos a tu cuenta de Claude"),
+    h("p", {}, "Ahora Nutri puede guardar tus datos en tu cuenta de Claude, y así los vas a ver en el navegador, en la app y en cualquier dispositivo. Encontramos datos tuyos guardados solo en este dispositivo."),
+    S.move.map((f) => h("button", { class: "primary", type: "button", onclick: () => moveToAccount(f.ns) },
+      `Pasar los datos de ${f.name || "este perfil"} a mi cuenta`)),
+    h("button", { type: "button", onclick: () => { S.move = null; render(); } }, "No son míos: empezar de cero"),
+    h("p", { class: "muted" }, "Después te vamos a pedir que aceptes de nuevo el aviso de privacidad, porque tus datos pasan a guardarse en tu cuenta de Claude, en servidores de Anthropic en Estados Unidos."));
+}
+
+async function moveToAccount(ns) {
+  try {
+    if (ns !== S.uid) St.adoptDeviceData(S.local, ns, S.uid);
+    S.deviceDb.refresh();
+    const days = await St.copyUserData(S.deviceDb, S.db, S.uid);
+    St.removeDeviceData(S.local, S.uid);
+    S.move = null;
+    showSuccess(`Pasamos tus datos a tu cuenta de Claude: ${days} días de comidas.`);
+  } catch (e) { flash("error", `${dbError(e)} Tus datos siguen en este dispositivo.`); }
   render();
 }
 
@@ -595,6 +643,7 @@ function viewProfile() {
       alertBox("warn", "Si estás embarazada, amamantando o tenés alguna condición médica, consultá con tu médico antes de seguir estos objetivos.")),
     h("section", { class: "card" },
       h("h2", {}, "Tu actividad física"),
+      h("p", { class: "muted" }, "Todo es opcional: marcá solo lo que hacés. Si no hacés alguna actividad, dejala sin marcar."),
       h("fieldset", {}, h("legend", {}, "¿Qué días hacés pesas o gimnasio?"), weekdayChips("gym_weekdays", v.gym_weekdays)),
       h("fieldset", {}, h("legend", {}, "¿Qué días hacés cardio?"), weekdayChips("cardio_weekdays", v.cardio_weekdays)),
       h("fieldset", {}, h("legend", {}, "¿Qué cardio hacés?"),
@@ -602,9 +651,11 @@ function viewProfile() {
           h("input", { type: "checkbox", name: "cardio_types", value, checked: (v.cardio_types ?? []).includes(value) }), label)))),
       h("fieldset", {}, h("legend", {}, "¿Cuánto dura una sesión de cardio?"),
         h("div", { class: "chips" }, [30, 45, 60, 90].map((m) => h("label", { class: "chip" },
-          h("input", { type: "radio", name: "cardio_minutes", value: m, checked: (v.cardio_minutes ?? 45) === m }), `${m} min`)))),
+          h("input", { type: "radio", name: "cardio_minutes", value: m, checked: v.cardio_minutes === m }), `${m} min`)))),
       h("fieldset", {}, h("legend", {}, "¿Otros entrenamientos suaves? (Pilates, yoga…)"), weekdayChips("other_weekdays", v.other_weekdays)),
-      h("fieldset", {}, h("legend", {}, "¿Cuántos pasos hacés en un día normal?"), radios("steps_band", STEPS, v.steps_band),
+      h("fieldset", {}, h("legend", {}, "¿Cuántos pasos hacés en un día normal?"),
+        h("p", { class: "muted" }, "Si no sabés, dejalo sin marcar: calculamos con el valor más bajo, para no pasarnos."),
+        radios("steps_band", STEPS, v.steps_band),
         errors.steps_band ? h("p", { class: "err" }, errors.steps_band) : null)),
     h("section", { class: "card" },
       h("h2", {}, "Tu comida"),
@@ -644,7 +695,7 @@ async function saveProfile(ev) {
     cardio_minutes: [30, 45, 60, 90].includes(Number(fd.get("cardio_minutes"))) ? Number(fd.get("cardio_minutes")) : 45,
     other_weekdays: days("other_weekdays"),
     meatless_weekdays: days("meatless_weekdays"),
-    steps_band: fd.get("steps_band"),
+    steps_band: fd.get("steps_band") in STEPS ? fd.get("steps_band") : "lt5k",
     liked_foods: list("liked_foods"),
     disliked_foods: list("disliked_foods"),
     cooking: COOKING[fd.get("cooking")] ? fd.get("cooking") : "no_cocino",
@@ -670,7 +721,7 @@ async function saveProfile(ev) {
     ...S.profile, ...p,
     targets: keepUserTargets ? S.profile.targets : L.computeTargets(inputs),
     targets_source: keepUserTargets ? "user" : "computed",
-    consent: S.profile?.consent && P.hasCurrentConsent(S.profile) ? S.profile.consent : S.consentAccepted ?? P.consentRecord(S.mode),
+    consent: S.profile?.consent && P.hasCurrentConsent(S.profile, S.mode) ? S.profile.consent : S.consentAccepted ?? P.consentRecord(S.mode),
     created_at: S.profile?.created_at ?? new Date().toISOString(),
     updated_at: new Date().toISOString(),
   };
@@ -1673,7 +1724,8 @@ function viewSettings() {
             h("div", { class: "toggle" },
               h("button", { type: "button", onclick: () => { viewSettings.confirm = false; render(); } }, "Cancelar"),
               h("button", { class: "danger", type: "button", onclick: deleteAll }, "Sí, borrar todo")))
-        : h("button", { class: "danger", type: "button", onclick: () => { viewSettings.confirm = true; render(); } }, "Borrar todos mis datos")));
+        : h("button", { class: "danger", type: "button", onclick: () => { viewSettings.confirm = true; render(); } }, "Borrar todos mis datos")),
+    h("p", { class: "muted", id: "app-version" }, `Nutri versión ${APP_VERSION} · tus datos están ${S.mode === "account" ? "en tu cuenta de Claude" : "en este dispositivo"}.`));
 }
 
 function viewBackup() {
@@ -1691,6 +1743,10 @@ function viewBackup() {
       S.downloads
         ? h("button", { type: "button", onclick: () => makeBackup("file") }, "Hacer copia de seguridad")
         : h("button", { type: "button", onclick: () => makeBackup("copy") }, "Copiar copia de seguridad"),
+      viewBackup.text ? h("div", { class: "stack" },
+        alertBox("warn", "Este dispositivo no nos dejó guardar el archivo ni copiarlo. Copiá vos el texto de abajo (mantené apretado, \"Seleccionar todo\" y \"Copiar\") y pegalo en una nota."),
+        field("bk-text", "Tu copia de seguridad (cifrada)", h("textarea", { id: "bk-text", readonly: "", rows: "6", onfocus: (e) => e.target.select() }, viewBackup.text)),
+        h("button", { class: "primary", type: "button", onclick: () => { viewBackup.text = null; markBackup(); showSuccess("Listo, guardaste tu copia de seguridad."); render(); } }, "Ya la guardé")) : null,
       restorePanel("restore-file", "Restaurar una copia", true)),
     h("section", { class: "card", "aria-labelledby": "access-h" },
       h("h2", { id: "access-h" }, "Tus datos sin cifrar"),
@@ -1716,12 +1772,20 @@ async function makeBackup(kind) {
   if (pw !== pw2) { viewSettings.backupError = "Las contraseñas no coinciden."; render(); return; }
   try {
     const data = await St.encryptBackup(await backupText(), pw);
-    if (kind === "file") await S.downloads.save({ filename: `nutri-copia-${S.today}.json`, data });
-    else await navigator.clipboard.writeText(data);
+    try {
+      if (kind === "file") await S.downloads.save({ filename: `nutri-copia-${S.today}.json`, data });
+      else await navigator.clipboard.writeText(data);
+    } catch (e) {
+      if (e?.code && ["cancelled", "dismissed", "declined"].includes(e.code)) return;
+      // Some phones block downloads and the clipboard inside apps: show the text to copy by hand.
+      viewBackup.text = data;
+      render();
+      document.getElementById("bk-text")?.focus();
+      return;
+    }
     markBackup();
     showSuccess(kind === "file" ? "Guardaste tu copia de seguridad." : "Copiamos tu copia de seguridad. Pegala en una nota para guardarla.");
-  } catch (e) {
-    if (e?.code && ["cancelled", "dismissed", "declined"].includes(e.code)) return;
+  } catch {
     flash("error", "No pudimos hacer la copia. Probá de nuevo.");
   }
   render();

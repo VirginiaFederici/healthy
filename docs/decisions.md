@@ -314,3 +314,20 @@ own energy; Pilates/yoga add nothing. Without logged workouts, the usual gym/car
   is on the device, the app offers to use it (moving every record and path to the current id) or to
   start from zero. Not yet confirmed with the guest that the id is the cause; if data is still
   lost, the browser storage itself is being cleared and the backup is the safeguard.
+
+## D-027 · Guests: one place for their data, optional activities (2026-11-29)
+
+- **Why guests lost data between the Claude app and the browser:** in device mode each app keeps
+  its own browser storage (the Claude iPhone app and Safari are separate), so the same account
+  sees different data. Only the Claude account syncs. On an individual plan Claude lets an outside
+  person save there only when invited by email as **Editor** (an Editor can also publish new
+  versions of the page, so only for trusted people; it is not the way to open Nutri to many).
+- `chooseMode` now probes even when the device has data. If the account is writable and still
+  empty, the page offers to move the device data there (`copyUserData`, profile last), removes the
+  device copy, and asks for consent again because the storage changed (`hasCurrentConsent(profile,
+mode)`). A restored backup keeps the consent just given for the current storage.
+- **Backups in the Claude app:** when the app blocks both downloads and the clipboard, the
+  encrypted text is shown in a box to copy by hand, with "Ya la guardé".
+- Ajustes shows "Nutri versión N" and where the data is, to tell which version someone has open.
+- **Onboarding:** every physical activity question is optional; no steps chosen uses the lowest
+  band (the conservative choice), and the cardio length has no preselected value.
