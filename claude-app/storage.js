@@ -213,3 +213,110 @@ export function parseBackup(text) {
   }
   return { ok: true, data: { profile: raw.profile, days, measurements } };
 }
+
+// ---------------------------------------------------------------------------
+// Password-protected backups (Web Crypto: PBKDF2-SHA-256 → AES-256-GCM)
+// The password never leaves the device and is never stored. Without it the file is unreadable,
+// and any change to the file makes decryption fail (GCM authentication).
+// ---------------------------------------------------------------------------
+
+export const BACKUP_FORMAT = "nutri-backup-encrypted";
+const PBKDF2_ITERATIONS = 600_000; // OWASP 2023 recommendation for PBKDF2-HMAC-SHA256
+export const MIN_BACKUP_PASSWORD = 8;
+
+const b64 = {
+  enc(bytes) {
+    let s = "";
+    for (let i = 0; i < bytes.length; i += 0x8000)
+      s += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+    return btoa(s);
+  },
+  dec(text) {
+    const s = atob(text);
+    const out = new Uint8Array(s.length);
+    for (let i = 0; i < s.length; i++) out[i] = s.charCodeAt(i);
+    return out;
+  },
+};
+
+async function deriveKey(password, salt, iterations) {
+  const subtle = globalThis.crypto.subtle;
+  const base = await subtle.importKey("raw", new TextEncoder().encode(password), "PBKDF2", false, [
+    "deriveKey",
+  ]);
+  return subtle.deriveKey(
+    { name: "PBKDF2", hash: "SHA-256", salt, iterations },
+    base,
+    { name: "AES-GCM", length: 256 },
+    false,
+    ["encrypt", "decrypt"],
+  );
+}
+
+export async function encryptBackup(plainText, password, { iterations = PBKDF2_ITERATIONS } = {}) {
+  if (typeof password !== "string" || password.length < MIN_BACKUP_PASSWORD) {
+    throw Object.assign(new Error("weak password"), { code: "weak_password" });
+  }
+  const salt = globalThis.crypto.getRandomValues(new Uint8Array(16));
+  const iv = globalThis.crypto.getRandomValues(new Uint8Array(12));
+  const key = await deriveKey(password, salt, iterations);
+  const data = new Uint8Array(
+    await globalThis.crypto.subtle.encrypt(
+      { name: "AES-GCM", iv },
+      key,
+      new TextEncoder().encode(plainText),
+    ),
+  );
+  return JSON.stringify({
+    app: "nutri",
+    format: BACKUP_FORMAT,
+    version: 1,
+    kdf: { name: "PBKDF2", hash: "SHA-256", iterations, salt: b64.enc(salt) },
+    cipher: { name: "AES-GCM", iv: b64.enc(iv) },
+    data: b64.enc(data),
+  });
+}
+
+export function isEncryptedBackup(text) {
+  try {
+    const o = JSON.parse(text);
+    return o?.format === BACKUP_FORMAT;
+  } catch {
+    return false;
+  }
+}
+
+/** Returns the plain backup text, or throws {code: "bad_password" | "corrupt"}. */
+export async function decryptBackup(text, password) {
+  let o;
+  try {
+    o = JSON.parse(text);
+  } catch {
+    throw Object.assign(new Error("corrupt"), { code: "corrupt" });
+  }
+  const it = Number(o?.kdf?.iterations);
+  if (
+    o?.format !== BACKUP_FORMAT ||
+    o.kdf?.name !== "PBKDF2" ||
+    o.cipher?.name !== "AES-GCM" ||
+    !(it >= 100_000 && it <= 5_000_000)
+  ) {
+    throw Object.assign(new Error("corrupt"), { code: "corrupt" });
+  }
+  let salt, iv, data;
+  try {
+    salt = b64.dec(o.kdf.salt);
+    iv = b64.dec(o.cipher.iv);
+    data = b64.dec(o.data);
+  } catch {
+    throw Object.assign(new Error("corrupt"), { code: "corrupt" });
+  }
+  const key = await deriveKey(String(password ?? ""), salt, it);
+  try {
+    const plain = await globalThis.crypto.subtle.decrypt({ name: "AES-GCM", iv }, key, data);
+    return new TextDecoder().decode(plain);
+  } catch {
+    // Wrong password and a tampered file look the same to AES-GCM: both fail authentication.
+    throw Object.assign(new Error("bad password"), { code: "bad_password" });
+  }
+}

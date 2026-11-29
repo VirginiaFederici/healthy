@@ -167,6 +167,28 @@
           b12: false,
         };
       }
+      if (prompt.includes("xss-test")) {
+        const evil = '<img src=x onerror="window.__pwned=1"><script>window.__pwned=1</script>';
+        return {
+          is_food: true,
+          confidence: "media",
+          message: evil,
+          questions: [evil],
+          items: [
+            {
+              name: evil,
+              amount: 1,
+              unit: "unit",
+              kcal: [100, 120],
+              protein: [5, 6],
+              carbs: [10, 12],
+              fat: [2, 3],
+              fiber: [0, 0],
+              b12: false,
+            },
+          ],
+        };
+      }
       if (prompt.includes("no-comida"))
         return { is_food: false, message: "No encontré comida en esta foto." };
       if (prompt.includes("texto-plano")) throw { code: "invalid_json", message: "x", text: "OK" };

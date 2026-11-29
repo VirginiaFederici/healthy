@@ -177,7 +177,19 @@ const ASLEEP = /HKCategoryValueSleepAnalysisAsleep/;
  * iPhone and Apple Watch both record steps and energy for the same minutes, so values are summed
  * per source and the day takes the largest source (summing sources would double count).
  */
-export function createHealthAggregator({ timeZone, since }) {
+/** Data types a person can choose to import (data minimisation, Ley 25.326 art. 4). */
+export const HEALTH_TYPES = {
+  steps: ["HKQuantityTypeIdentifierStepCount", "HKQuantityTypeIdentifierActiveEnergyBurned"],
+  workouts: [],
+  weight: ["HKQuantityTypeIdentifierBodyMass"],
+  sleep: ["HKCategoryTypeIdentifierSleepAnalysis"],
+  heart: ["HKQuantityTypeIdentifierRestingHeartRate"],
+};
+export const DEFAULT_HEALTH_TYPES = ["steps", "workouts", "weight"];
+
+export function createHealthAggregator({ timeZone, since, include = Object.keys(HEALTH_TYPES) }) {
+  const allowed = new Set(include.flatMap((k) => HEALTH_TYPES[k] ?? []));
+  const wantWorkouts = include.includes("workouts");
   const perSource = new Map(); // date -> metric -> source -> sum
   const hr = new Map(); // date -> [values]
   const sleep = new Map(); // date -> source -> minutes
@@ -195,6 +207,7 @@ export function createHealthAggregator({ timeZone, since }) {
   };
 
   function onRecord(a) {
+    if (!allowed.has(a.type)) return; // not chosen: never stored, not even counted
     const start = parseHealthDate(a.startDate);
     const end = parseHealthDate(a.endDate) ?? start;
     if (!start) {
@@ -243,6 +256,7 @@ export function createHealthAggregator({ timeZone, since }) {
   }
 
   function onWorkout(a, statistics) {
+    if (!wantWorkouts) return;
     const start = parseHealthDate(a.startDate);
     const end = parseHealthDate(a.endDate);
     if (!start || !end || end < start) {
