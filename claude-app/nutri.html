@@ -299,6 +299,10 @@ async function boot() {
   window.addEventListener("hashchange", () => {
     if (S.flash && Date.now() - S.flash.at > 1000) S.flash = null;
     render();
+    // A new screen always starts at the top, and screen readers land on its title.
+    window.scrollTo({ top: 0, left: 0, behavior: "instant" });
+    const title = $app.querySelector("h1");
+    if (title) { title.setAttribute("tabindex", "-1"); title.focus({ preventScroll: true }); }
   });
 }
 

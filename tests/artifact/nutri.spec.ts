@@ -457,3 +457,21 @@ test("ART-08 someone Claude lets save in their account uses the account", async 
   );
   expect(local).toBe(0);
 });
+
+test("ART-09 changing tabs always starts the new screen at the top", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 500 }); // short screen, so every page scrolls
+  await open(page);
+  await onboard(page);
+  await page.getByRole("link", { name: "Hoy" }).click();
+  await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+  expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
+  for (const tab of ["Progreso", "Objetivos", "Ajustes", "Hoy"]) {
+    await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+    await page
+      .getByRole("navigation", { name: "Navegación principal" })
+      .getByRole("link", { name: tab })
+      .click();
+    await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(0);
+    await expect(page.locator("#app h1")).toBeFocused();
+  }
+});
