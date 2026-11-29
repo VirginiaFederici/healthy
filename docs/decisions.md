@@ -176,3 +176,30 @@ unchanged (Zepp → Apple Health → iOS app).
 `AI_PROVIDER=mock` returns fixed, realistic estimates (chicken, rice, salad). A note containing
 "no-comida" simulates a non-food photo, and "falla" simulates an AI error. CI and e2e always use it,
 so they **never call the real API**. The app refuses to use the mock on the production deployment.
+
+## D-019 · Change of direction: Nutri runs inside claude.ai (2026-11-29, PO decision)
+
+The PO doesn't want to pay for the Anthropic API. A claude.ai **artifact** can ask Claude with the
+**viewer's own Claude plan** (the `sample` capability, images included) and keep private data in a
+built-in store (`db`). So the app now lives in `claude-app/`:
+
+- `nutri.html` (the page) + `logic.js` (pure logic, unit-tested in `logic.test.js`).
+- Published at https://claude.ai/artifact/5soop7rU37uHPDhEcvdGt5 (private to the owner).
+- **Data:** in the artifact's own store under `data/users/<viewer id>/…`, private per viewer, even
+  from the owner. Rejected: Google Sheets (the connector edits whole files, not rows; every call
+  needs consent; slower and easier to break).
+- **Photos are not stored.** They go to Claude (the platform resizes them and strips metadata) and
+  are discarded. Only Claude's original answer and the corrected items are kept.
+- **Model:** the platform's default tier on the viewer's plan. Usage counts against the PO's
+  Claude plan limits, shared with her chats; no extra cost.
+- **Paused:** the Next.js + Supabase + Vercel app (M1, M2; PR #2). Its code stays in the repo and
+  its logic was ported. It's still the path if Nutri is ever sold (Phase 4), since an artifact
+  needs every user to have their own Claude account.
+- **What changes vs. the brief:** no installable PWA of our own (it opens in claude.ai / the Claude
+  app), no AI token logging (the platform doesn't expose token counts), no per-day limit of our own
+  (Claude's plan limits apply), and Apple Health import is still to be checked against the
+  artifact's limits.
+- **Tests:** `npm test` (logic) and `npx playwright test -c playwright.artifact.config.ts`, which
+  runs the page on iPhone and desktop sizes against a fake viewer runtime
+  (`tests/artifact/fake-claude.js`). The real Claude call and the real store can only be checked
+  inside claude.ai (manual checklist).

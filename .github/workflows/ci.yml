@@ -75,6 +75,9 @@ jobs:
       - name: End-to-end tests (iPhone + desktop)
         run: npm run test:e2e
 
+      - name: claude.ai artifact tests (fake viewer runtime)
+        run: npx playwright test -c playwright.artifact.config.ts
+
       - uses: actions/upload-artifact@v4
         if: failure()
         with:

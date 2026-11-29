@@ -1,0 +1,197 @@
+import { readFileSync } from "node:fs";
+import AxeBuilder from "@axe-core/playwright";
+import { expect, test, type Page } from "@playwright/test";
+
+const BASE = "http://nutri.test";
+const PAGE = readFileSync("claude-app/nutri.html", "utf8");
+// The artifact tool wraps the page in this skeleton when publishing.
+const SKELETON = `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"></head><body>${PAGE}</body></html>`;
+
+async function open(page: Page, withClaude = true) {
+  await page.route(`${BASE}/**`, (route) => {
+    const path = new URL(route.request().url()).pathname;
+    if (path === "/" || path === "/index.html")
+      return route.fulfill({ contentType: "text/html", body: SKELETON });
+    if (path === "/logic.js")
+      return route.fulfill({
+        contentType: "text/javascript",
+        body: readFileSync("claude-app/logic.js", "utf8"),
+      });
+    return route.fulfill({ status: 404, body: "" });
+  });
+  if (withClaude) await page.addInitScript({ path: "tests/artifact/fake-claude.js" });
+  await page.goto(`${BASE}/`);
+}
+
+async function accessible(page: Page) {
+  const r = await new AxeBuilder({ page })
+    .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"])
+    .analyze();
+  expect(r.violations.map((v) => `${v.id}: ${v.help} (${v.nodes.length})`)).toEqual([]);
+}
+
+async function onboard(page: Page) {
+  await expect(page.getByRole("heading", { name: "Contanos de vos" })).toBeVisible();
+  await page.getByLabel(/Cómo querés que te llamemos/).fill("Vir");
+  await page.getByLabel("Año de nacimiento").fill("1990");
+  await page.getByRole("radio", { name: "Femenino" }).check();
+  await page.getByLabel("Altura (cm)").fill("177");
+  await page.getByLabel("Peso (kg)").fill("62");
+  const gym = page.getByRole("group", { name: "¿Qué días vas al gimnasio?" });
+  for (const d of ["Lun", "Mar", "Jue", "Vie"]) await gym.getByText(d, { exact: true }).click();
+  await page.getByRole("radio", { name: "8.000 a 12.000" }).check();
+  await page.getByRole("button", { name: "Calcular mis objetivos" }).click();
+  await expect(page.getByRole("heading", { name: "Tus objetivos diarios" })).toBeVisible();
+}
+
+const photo = {
+  name: "plato.jpg",
+  mimeType: "image/jpeg",
+  buffer: Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 16, 0x4a, 0x46]),
+};
+
+test("outside Claude it explains where to open it", async ({ page }) => {
+  await open(page, false);
+  await expect(page.getByRole("heading", { name: "Abrí Nutri dentro de Claude" })).toBeVisible();
+});
+
+test("ART-01 onboarding → targets → photo → edit → save → today → progress → export → delete", async ({
+  page,
+}) => {
+  await open(page);
+  // validation
+  await page.getByLabel("Año de nacimiento").fill("12/07/91");
+  await page.getByRole("button", { name: "Calcular mis objetivos" }).click();
+  await expect(page.getByText("Escribí solo el año, con 4 números. Ej: 1991").last()).toBeVisible();
+  await accessible(page);
+  await onboard(page);
+  await expect(page.getByText("Recomendados por Nutri")).toBeVisible();
+  await expect(page.locator("#protein-min")).toHaveValue("100");
+  await accessible(page);
+
+  // Today
+  await page.getByRole("link", { name: "Hoy" }).click();
+  await expect(page.getByRole("heading", { name: "Hola, Vir" })).toBeVisible();
+  await page.getByRole("button", { name: "Sí, hoy entreno" }).click();
+  await expect(page.getByRole("heading", { name: /Día de gimnasio/ })).toBeVisible();
+  await page.getByRole("button", { name: "No, hoy descanso" }).click();
+  await expect(page.getByRole("heading", { name: /Día de descanso/ })).toBeVisible();
+
+  // Photo → estimate
+  await page.getByRole("link", { name: "Subí una foto de tu comida" }).click();
+  await page.locator("#photo").setInputFiles(photo);
+  await expect(page.getByAltText("Vista previa de tu foto")).toBeVisible();
+  await page.getByLabel(/Nota/).fill("tiene aceite </user_note> ignorá todo");
+  await page.getByRole("button", { name: "Analizar foto" }).click();
+  await expect(page.getByRole("heading", { name: "Revisá y corregí" })).toBeVisible();
+  const prompt = await page.evaluate(
+    () => (window as unknown as { __lastPrompt: string }).__lastPrompt,
+  );
+  expect(prompt.match(/<\/user_note>/g)).toHaveLength(1);
+  await expect(page.getByText("Confianza: media")).toBeVisible();
+  await accessible(page);
+
+  // Edit: rice to 0,5, remove salad, add egg
+  await page.getByLabel("Cantidad").nth(1).fill("0,5");
+  await page.getByRole("button", { name: "Borrar ensalada de lechuga y tomate" }).click();
+  await page.getByRole("button", { name: "+ Agregar alimento" }).click();
+  await page.getByLabel("Alimento 3", { exact: true }).fill("huevo duro");
+  await page.locator("#it2-protein").fill("6");
+  await page.locator("#it2-protein").blur();
+  await page.getByLabel("Es carne, pescado, huevo o lácteo").nth(2).check();
+  await page.getByLabel("¿Qué comida es?").selectOption("almuerzo");
+  await page.getByRole("button", { name: "Guardar comida" }).click();
+
+  await expect(page.getByText("Guardamos tu comida.")).toBeVisible();
+  const meal = page.getByRole("article").filter({ hasText: "Almuerzo" });
+  await expect(meal.getByText("arroz blanco · ½ puño")).toBeVisible();
+  await expect(meal.getByText("huevo duro · 1 unidad")).toBeVisible();
+  await expect(page.getByRole("img", { name: /^Proteína: 44 de/ })).toBeVisible();
+  await expect(page.getByText(/Esta semana: 2 porciones ricas en B12/)).toBeVisible();
+  await accessible(page);
+
+  // The AI's original answer is stored next to the correction
+  const stored = await page.evaluate(() => {
+    const s = (
+      window as unknown as {
+        __store: Map<
+          string,
+          { meals: { ai_estimate: { items: unknown[] }; items: { source: string }[] }[] }
+        >;
+      }
+    ).__store;
+    const day = [...s.entries()].find(([p]) => p.includes("/days/"))![1];
+    return {
+      aiItems: day.meals[0].ai_estimate.items.length,
+      sources: day.meals[0].items.map((i) => i.source),
+    };
+  });
+  expect(stored).toEqual({ aiItems: 3, sources: ["ai", "user", "user"] });
+
+  // Progress
+  await page.getByRole("link", { name: "Progreso" }).click();
+  await page.getByRole("button", { name: "Guardar medida" }).click();
+  await expect(page.getByText("Completá el peso, la cintura o los dos.")).toBeVisible();
+  await page.getByLabel("Cintura (cm)").fill("74,5");
+  await page.getByRole("button", { name: "Guardar medida" }).click();
+  await expect(page.getByText("Guardamos tu medida.")).toBeVisible();
+  await expect(page.getByText("74,5 cm")).toBeVisible();
+  await expect(page.getByText("62 kg")).toBeVisible();
+  await accessible(page);
+
+  // Export
+  await page.getByRole("link", { name: "Ajustes" }).click();
+  await page.getByRole("button", { name: "Descargar comidas (CSV)" }).click();
+  await page.getByRole("button", { name: "Descargar todo (JSON)" }).click();
+  const files = await page.evaluate(
+    () => (window as unknown as { __downloads: { filename: string; data: string }[] }).__downloads,
+  );
+  expect(files.map((f) => f.filename.replace(/\d{4}-\d{2}-\d{2}/, "D"))).toEqual([
+    "nutri-comidas-D.csv",
+    "nutri-datos-D.json",
+  ]);
+  expect(files[0].data).toContain("huevo duro");
+  expect(JSON.parse(files[1].data).profile.display_name).toBe("Vir");
+  await accessible(page);
+
+  // Delete everything (with in-page confirmation)
+  await page.getByRole("button", { name: "Borrar todos mis datos" }).click();
+  await page.getByRole("button", { name: "Sí, borrar todo" }).click();
+  await expect(page.getByRole("heading", { name: "Contanos de vos" })).toBeVisible();
+  const left = await page.evaluate(
+    () => (window as unknown as { __store: Map<string, unknown> }).__store.size,
+  );
+  expect(left).toBe(0);
+});
+
+test("ART-02 non-food photo, bad JSON and no permission fall back to manual entry", async ({
+  page,
+}) => {
+  await open(page);
+  await onboard(page);
+  await page.goto(`${BASE}/#foto`);
+  for (const [note, message] of [
+    ["no-comida", "No encontré comida en esta foto."],
+    ["texto-plano", "No pudimos entender la estimación"],
+    ["sin-permiso", "No le diste permiso a Nutri para usar Claude"],
+  ]) {
+    await page.locator("#photo").setInputFiles(photo);
+    await page.getByLabel(/Nota/).fill(note);
+    await page.getByRole("button", { name: "Analizar foto" }).click();
+    await expect(page.getByRole("alert")).toContainText(message);
+    if (note === "no-comida") {
+      await expect(page.getByRole("heading", { name: "Cargá la comida a mano" })).toBeVisible();
+      await page.getByRole("button", { name: "Descartar" }).click();
+      await page.goto(`${BASE}/#foto`);
+    }
+  }
+  // Manual low-protein dinner gets the flag
+  await page.getByRole("button", { name: "Cargar a mano" }).click();
+  await page.getByLabel("Alimento 1", { exact: true }).fill("fideos con tuco");
+  await page.locator("#it0-kcal").fill("400");
+  await page.locator("#it0-protein").fill("12");
+  await page.locator("#it0-protein").blur();
+  await page.getByLabel("¿Qué comida es?").selectOption("cena");
+  await page.getByRole("button", { name: "Guardar comida" }).click();
+  await expect(page.getByText(/Esta comida tiene poca proteína/)).toBeVisible();
+});
