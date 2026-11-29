@@ -98,10 +98,27 @@ export function cardioSessionKcal(weightKg, types = [], minutes = 45) {
  * Weights use the stored gym-day targets; cardio adds its session energy on top, as carbs.
  * Protein, fat and fiber never change with training.
  */
-export function targetsForActivity(t, { gym = false, cardio = false } = {}, cardioKcal = 0) {
-  const base = targetsForDay(t, gym);
-  if (!cardio || !(cardioKcal > 0)) return base;
+export function targetsForActivity(
+  t,
+  { gym = false, cardio = false } = {},
+  cardioKcal = 0,
+  gymMinutes = null,
+) {
   const add = (r, n, step) => ({ min: round(r.min + n, step), max: round(r.max + n, step) });
+  let base = targetsForDay(t, gym);
+  // Gym-day targets are for a 1-hour session. With logged minutes (one or several sessions),
+  // scale the gym extra to the real total, keeping any targets the person edited.
+  if (gym && gymMinutes !== null && gymMinutes >= 0) {
+    const f = gymMinutes / 60;
+    const extra = (rest, g) => ({
+      min: rest.min + (g.min - rest.min) * f,
+      max: rest.max + (g.max - rest.max) * f,
+    });
+    const k = extra(t.kcalRest, t.kcalGym);
+    const c = extra(t.carbsRest, t.carbsGym);
+    base = { ...base, kcal: add(k, 0, 10), carbs: add(c, 0, 5) };
+  }
+  if (!cardio || !(cardioKcal > 0)) return base;
   return {
     ...base,
     kcal: add(base.kcal, cardioKcal, 10),

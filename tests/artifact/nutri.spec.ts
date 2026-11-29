@@ -677,11 +677,11 @@ test("ART-15 manual workouts and steps, and saving a meal keeps the day's workou
   await onboard(page);
   await page.getByRole("link", { name: "Hoy" }).click();
   await page.getByLabel("Qué hiciste").selectOption("correr");
-  await page.getByLabel("Minutos").fill("2");
+  await page.getByLabel("Minutos", { exact: true }).fill("2");
   await page.getByRole("button", { name: "Registrar entrenamiento" }).click();
   await expect(page.getByText("Escribí los minutos, entre 5 y 300.")).toBeVisible();
   await expect(page.getByLabel("Qué hiciste")).toHaveValue("correr"); // kept after the error
-  await page.getByLabel("Minutos").fill("30");
+  await page.getByLabel("Minutos", { exact: true }).fill("30");
   await page.getByRole("button", { name: "Registrar entrenamiento" }).click();
   await success(page, "Guardamos tu entrenamiento.");
   await expect(page.getByRole("heading", { name: /Día de cardio/ })).toBeVisible();
@@ -709,4 +709,37 @@ test("ART-15 manual workouts and steps, and saving a meal keeps the day's workou
   await page.getByRole("button", { name: "Guardar medida" }).click();
   await success(page, "Guardamos tu medida.");
   await expect(page.getByText("Pasos por día: 9.500")).toBeVisible();
+});
+
+test("ART-16 unlimited workouts per day, and every one counts", async ({ page }) => {
+  await open(page);
+  await onboard(page);
+  await page.getByRole("link", { name: "Hoy" }).click();
+  const log = async (kind: string, minutes: string) => {
+    await page.getByLabel("Qué hiciste").selectOption(kind);
+    await page.getByLabel("Minutos", { exact: true }).fill(minutes);
+    await page.getByRole("button", { name: "Registrar entrenamiento" }).click();
+    await success(page, "Guardamos tu entrenamiento.");
+  };
+  const kcal = () => page.getByRole("img", { name: /^Calorías:/ }).getAttribute("aria-label");
+  await log("gym", "60");
+  const afterGym = await kcal();
+  await log("gym", "30"); // a second weights session
+  const afterTwoGym = await kcal();
+  expect(afterTwoGym).not.toBe(afterGym);
+  await log("bici", "45");
+  await log("correr", "30");
+  await log("suave", "50");
+  await expect(page.getByRole("heading", { name: /Pesas y cardio/ })).toBeVisible();
+  const list = page.getByRole("region", { name: "Entrenamientos de hoy" }).getByRole("listitem");
+  await expect(list).toHaveCount(5);
+  // 62 kg, 8–12k steps: rest 2224 + gym 248 × 1.5 + bike 279 + run 226 ≈ 3101 → ±5 %
+  await expect(page.getByRole("img", { name: /^Calorías:/ })).toHaveAttribute(
+    "aria-label",
+    /de 2\.9\d0 a 3\.2\d0 kcal/,
+  );
+  // Removing one updates the targets
+  await page.getByRole("button", { name: "Borrar Correr de 30 minutos" }).click();
+  await expect(list).toHaveCount(4);
+  await accessible(page);
 });

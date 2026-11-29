@@ -548,8 +548,14 @@ function todayCardioKcal() {
   return logged.reduce((sum, w) => sum + H.workoutKcal(w, S.profile.weight_kg), 0);
 }
 
+/** Total minutes of weights logged today (any number of sessions), or null if none logged. */
+function todayGymMinutes() {
+  const gym = (S.day?.workouts ?? []).filter((w) => w.kind === "gym");
+  return gym.length ? gym.reduce((sum, w) => sum + (Number(w.minutes) || 0), 0) : null;
+}
+
 function todayTargets() {
-  return L.targetsForActivity(S.profile.targets, activityToday(), todayCardioKcal());
+  return L.targetsForActivity(S.profile.targets, activityToday(), todayCardioKcal(), todayGymMinutes());
 }
 
 // ------------------------------------------------------------------ workouts (manual + Apple Health)
@@ -1204,6 +1210,7 @@ function howItWorks() {
       step("3. Tu entrenamiento",
         h("p", {}, `Los días de pesas sumamos unas ${n(e.gymKcal)} kcal (una hora de pesas).`),
         e.cardioKcal ? h("p", {}, `Los días de cardio sumamos unas ${n(e.cardioKcal)} kcal (${cardioTypes}, ${p.cardio_minutes ?? 45} minutos).`) : null,
+        h("p", {}, "Si registrás tus entrenamientos del día (en Hoy o desde Apple Health), usamos los minutos reales de cada uno y sumamos todos, aunque hagas varios."),
         h("p", {}, "Todo lo extra va a carbohidratos, que son la energía para entrenar y recuperarte. Así comés más los días que gastás más, y en la semana no subís de peso."),
         h("p", { class: "muted" }, "Calculamos cuánto suma cada actividad según su intensidad: pesas 5, bici 7, funcional 8 y correr 8,3 veces lo que gastás en reposo.")),
       step("4. Cómo se reparte",

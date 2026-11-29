@@ -363,8 +363,37 @@ describe("explainTargets (¿Cómo se calcula?)", () => {
 describe("activity from logged workouts", () => {
   const p = { gym_weekdays: [1], cardio_weekdays: [] };
   it("logged workouts beat the usual weekdays; toggles beat both", () => {
-    expect(L.activityFor({ workouts: [{ kind: "correr" }] }, p, 1)).toEqual({ gym: false, cardio: true });
-    expect(L.activityFor({ workouts: [{ kind: "suave" }] }, p, 1)).toEqual({ gym: false, cardio: false });
-    expect(L.activityFor({ workouts: [{ kind: "correr" }], gym: true, cardio: false }, p, 2)).toEqual({ gym: true, cardio: false });
+    expect(L.activityFor({ workouts: [{ kind: "correr" }] }, p, 1)).toEqual({
+      gym: false,
+      cardio: true,
+    });
+    expect(L.activityFor({ workouts: [{ kind: "suave" }] }, p, 1)).toEqual({
+      gym: false,
+      cardio: false,
+    });
+    expect(
+      L.activityFor({ workouts: [{ kind: "correr" }], gym: true, cardio: false }, p, 2),
+    ).toEqual({ gym: true, cardio: false });
+  });
+});
+
+describe("several workouts in one day", () => {
+  const t = L.computeTargets(example);
+  it("weights scale with the real total minutes (two sessions add up)", () => {
+    const one = L.targetsForActivity(t, { gym: true }, 0, 60);
+    expect(one.kcal).toEqual(t.kcalGym);
+    const ninety = L.targetsForActivity(t, { gym: true }, 0, 90); // e.g. 60 + 30 min
+    expect(ninety.kcal.min).toBe(
+      Math.round((t.kcalRest.min + (t.kcalGym.min - t.kcalRest.min) * 1.5) / 10) * 10,
+    );
+    expect(ninety.carbs.min).toBeGreaterThan(one.carbs.min);
+    expect(ninety.protein).toEqual(one.protein);
+  });
+  it("without logged minutes the gym day keeps its targets", () => {
+    expect(L.targetsForActivity(t, { gym: true }).kcal).toEqual(t.kcalGym);
+  });
+  it("weights + several cardio sessions stack", () => {
+    const all = L.targetsForActivity(t, { gym: true, cardio: true }, 279 + 226, 60);
+    expect(all.kcal.min).toBe(Math.round((t.kcalGym.min + 505) / 10) * 10);
   });
 });

@@ -276,3 +276,10 @@ Claude account.
   datos". If targets were edited by hand, only the profile is updated.
 - Fixed while testing: saving a meal used to rewrite the day with only some fields (would have
   erased workouts and steps); a validation error on a workout reset the chosen type.
+
+## D-024 · Any number of workouts per day, all counted (2026-11-29)
+
+Workouts per day were already unlimited, but weights counted as one fixed 1-hour session. Now the
+gym-day extra (kcal and carbs over the rest day) is scaled by the total logged weights minutes
+(e.g. 60 + 30 min → ×1.5), keeping any targets the person edited; every cardio session adds its
+own energy; Pilates/yoga add nothing. Without logged workouts, the usual gym/cardio day values apply.
