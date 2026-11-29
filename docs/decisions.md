@@ -206,7 +206,7 @@ built-in store (`db`). So the app now lives in `claude-app/`:
 
 ## D-020 · Accounts, palette and "¿Qué como?" in the artifact (2026-11-29)
 
-- **Accounts:** the Claude account *is* the login. No username/password of our own (it would add a
+- **Accounts:** the Claude account _is_ the login. No username/password of our own (it would add a
   weaker second login on top of Claude's). Each viewer gets a private space under
   `data/users/<their id>/`; the owner can't read it either. Ajustes shows which Claude account is in
   use. **Limitation:** on an individual plan, people outside the owner's organization may only

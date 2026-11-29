@@ -5,7 +5,24 @@ bajar grasa, sin cocinar ni pesar comida. App web instalable (PWA), pensada prim
 
 > Nutri da estimaciones orientativas. No reemplaza el consejo de un médico o nutricionista.
 
-**Estado:** Fase 1, hitos M1 (cuentas, onboarding, objetivos, progreso) y M2 (foto → estimación). Ver
+**Estado:** la versión en uso es una **app dentro de Claude** (carpeta `claude-app/`), publicada en
+https://claude.ai/artifact/5soop7rU37uHPDhEcvdGt5. Usa la cuenta de Claude de cada persona para la IA, sin costo
+de API. La versión Next.js + Supabase (hitos M1 y M2) queda pausada en `src/` y `supabase/` (ver
+[`docs/decisions.md`](docs/decisions.md), D-019).
+
+## La app dentro de Claude (`claude-app/`)
+
+| Archivo      | Qué tiene                                                                           |
+| ------------ | ----------------------------------------------------------------------------------- |
+| `nutri.html` | Las pantallas (Hoy, Comida, ¿Qué como?, Progreso, Objetivos, Ajustes)               |
+| `logic.js`   | Objetivos, porciones, cardio, validación de lo que responde Claude, regla de ajuste |
+| `ideas.js`   | Las 42 ideas sin cocinar y cómo se ordenan                                          |
+| `storage.js` | Dónde se guardan los datos (cuenta de Claude o dispositivo) y copias de seguridad   |
+| `health.js`  | Lectura del export de Apple Health                                                  |
+
+Tests: `npm test` (cálculos) y `npx playwright test -c playwright.artifact.config.ts` (recorridos en iPhone y
+escritorio con un Claude simulado). Para publicar una versión nueva se usa la herramienta de artifacts de Claude
+Code con `claude-app/nutri.html` y los cuatro `.js` como archivos.
 [`docs/test-plan.md`](docs/test-plan.md) y [`docs/decisions.md`](docs/decisions.md).
 
 ## Qué hay en este repo
