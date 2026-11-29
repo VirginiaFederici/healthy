@@ -298,3 +298,35 @@ describe("filling in a food typed by hand", () => {
     expect(L.hasValues({ ...L.emptyItem(), protein: { low: 0, high: 3 } })).toBe(true);
   });
 });
+
+describe("cardio", () => {
+  const t = L.computeTargets(example);
+  it("session energy by type (Compendium METs)", () => {
+    expect(L.cardioSessionKcal(62, ["bici"], 60)).toBe(372); // (7-1)*62
+    expect(Math.round(L.cardioSessionKcal(62, ["correr"], 30))).toBe(226); // (8.3-1)*62*0.5
+    expect(L.cardioSessionKcal(62, ["bici", "funcional"], 60)).toBe(403); // avg 7.5
+    expect(L.cardioSessionKcal(62, [], 60)).toBe(310); // unknown → 6 METs
+  });
+  it("cardio adds energy as carbs; protein and fat stay", () => {
+    const rest = L.targetsForActivity(t, {});
+    const cardio = L.targetsForActivity(t, { cardio: true }, 372);
+    expect(cardio.kcal.min - rest.kcal.min).toBeGreaterThanOrEqual(370);
+    expect(cardio.carbs.min - rest.carbs.min).toBeGreaterThanOrEqual(90);
+    expect(cardio.protein).toEqual(rest.protein);
+    expect(cardio.fat).toEqual(rest.fat);
+  });
+  it("weights and cardio on the same day stack", () => {
+    const both = L.targetsForActivity(t, { gym: true, cardio: true }, 300);
+    expect(both.kcal.min).toBe(t.kcalGym.min + 300);
+  });
+  it("today's activity: saved choice wins, old gym_day still read, else usual weekdays", () => {
+    const p = { gym_weekdays: [1], cardio_weekdays: [3] };
+    expect(L.activityFor(null, p, 1)).toEqual({ gym: true, cardio: false });
+    expect(L.activityFor(null, p, 3)).toEqual({ gym: false, cardio: true });
+    expect(L.activityFor({ gym_day: false }, p, 1)).toEqual({ gym: false, cardio: false });
+    expect(L.activityFor({ gym: true, cardio: true }, p, 7)).toEqual({ gym: true, cardio: true });
+    expect(
+      [{ gym: true, cardio: true }, { gym: false, cardio: true }, {}].map(L.activityName),
+    ).toEqual(["Pesas y cardio", "Día de cardio", "Día de descanso"]);
+  });
+});

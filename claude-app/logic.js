@@ -71,6 +71,69 @@ export function targetsForDay(t, isGymDay) {
 export const proteinAboveEvidence = (maxG, weightKg) => maxG / weightKg > 2.2;
 
 // ---------------------------------------------------------------------------
+// Cardio (Compendium of Physical Activities, Ainsworth et al. 2011):
+// cycling at moderate effort ~7 METs, running ~5 mph ~8.3 METs,
+// functional / circuit training ~8 METs, other cardio (elliptical, swimming easy…) ~6 METs.
+// Net extra energy = (MET - 1) × kg × hours, all of it given to carbohydrates.
+// ---------------------------------------------------------------------------
+
+export const CARDIO_METS = { bici: 7, correr: 8.3, funcional: 8, otro: 6 };
+export const CARDIO_LABELS = {
+  bici: "Bici",
+  correr: "Correr",
+  funcional: "Funcional",
+  otro: "Otro",
+};
+
+export function cardioSessionKcal(weightKg, types = [], minutes = 45) {
+  const valid = types.filter((t) => t in CARDIO_METS);
+  const mets = valid.length
+    ? valid.reduce((a, t) => a + CARDIO_METS[t], 0) / valid.length
+    : CARDIO_METS.otro;
+  return (mets - 1) * weightKg * (Math.max(0, minutes) / 60);
+}
+
+/**
+ * Targets for a day given what the person trains: rest, weights (gym), cardio, or both.
+ * Weights use the stored gym-day targets; cardio adds its session energy on top, as carbs.
+ * Protein, fat and fiber never change with training.
+ */
+export function targetsForActivity(t, { gym = false, cardio = false } = {}, cardioKcal = 0) {
+  const base = targetsForDay(t, gym);
+  if (!cardio || !(cardioKcal > 0)) return base;
+  const add = (r, n, step) => ({ min: round(r.min + n, step), max: round(r.max + n, step) });
+  return {
+    ...base,
+    kcal: add(base.kcal, cardioKcal, 10),
+    carbs: add(base.carbs, cardioKcal / 4, 5),
+  };
+}
+
+/** What today looks like: an explicit choice saved for the day wins over the usual weekdays. */
+export function activityFor(day, profile, weekday) {
+  const usual = {
+    gym: (profile.gym_weekdays ?? []).includes(weekday),
+    cardio: (profile.cardio_weekdays ?? []).includes(weekday),
+  };
+  if (!day) return usual;
+  const gym =
+    typeof day.gym === "boolean"
+      ? day.gym
+      : typeof day.gym_day === "boolean"
+        ? day.gym_day
+        : usual.gym;
+  const cardio = typeof day.cardio === "boolean" ? day.cardio : usual.cardio;
+  return { gym, cardio };
+}
+
+export function activityName({ gym, cardio }) {
+  if (gym && cardio) return "Pesas y cardio";
+  if (gym) return "Día de pesas";
+  if (cardio) return "Día de cardio";
+  return "Día de descanso";
+}
+
+// ---------------------------------------------------------------------------
 // Dates (store local dates 'YYYY-MM-DD' in the user's time zone)
 // ---------------------------------------------------------------------------
 
@@ -379,7 +442,8 @@ export function validateMeal(meal) {
   for (const [index, i] of meal.items.entries()) {
     if (!i.name.trim()) return { code: "name", index, field: "name" };
     // amountValid === false: the text in the box isn't a number (amount keeps the last valid one).
-    if (i.amountValid === false || !(i.amount > 0)) return { code: "amount", index, field: "amount" };
+    if (i.amountValid === false || !(i.amount > 0))
+      return { code: "amount", index, field: "amount" };
     for (const m of MACROS)
       if (!(i[m].low >= 0 && i[m].low <= i[m].high)) return { code: "value", index, field: m };
   }

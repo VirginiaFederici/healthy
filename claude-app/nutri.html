@@ -116,6 +116,13 @@ details summary { cursor: pointer; color: var(--accent); font-weight: 600; min-h
 .tabs a[aria-current="page"] { color: var(--accent); box-shadow: inset 0 3px 0 var(--accent); }
 .disclaimer { font-size: 0.8rem; color: var(--muted); text-align: center; }
 .brand { font-family: var(--font-display); font-weight: 700; color: var(--accent); font-size: 1.1rem; letter-spacing: 0.02em; }
+dialog.success { border: 1px solid var(--line); border-radius: 16px; padding: 24px; max-width: min(22rem, calc(100vw - 32px));
+  background: var(--surface); color: var(--ink); text-align: center; }
+dialog.success::backdrop { background: rgb(20 22 18 / 0.5); }
+dialog.success .stack { align-items: center; }
+.success-mark { width: 56px; height: 56px; border-radius: 50%; display: grid; place-items: center; font-size: 1.8rem; font-weight: 700;
+  background: var(--accent-soft); color: var(--accent); }
+dialog.success button { min-width: 10rem; }
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
 </style>
@@ -228,6 +235,23 @@ const refs = {
 /** Shows a message on the next renders (see render()). */
 function flash(kind, text) { S.flash = { kind, text, at: Date.now() }; }
 
+/** "¡Listo!" dialog after data is saved. Lives outside #app so redraws don't remove it. */
+function showSuccess(text) {
+  document.getElementById("success-dialog")?.remove();
+  const ok = h("button", { class: "primary", type: "button" }, "Listo");
+  const dlg = h("dialog", { id: "success-dialog", class: "success", "aria-labelledby": "success-title", "aria-describedby": "success-text" },
+    h("div", { class: "stack" },
+      h("div", { class: "success-mark", "aria-hidden": "true" }, "✓"),
+      h("h2", { id: "success-title" }, "¡Listo!"),
+      h("p", { id: "success-text" }, text),
+      ok));
+  ok.addEventListener("click", () => dlg.close());
+  dlg.addEventListener("close", () => dlg.remove());
+  document.body.append(dlg);
+  if (typeof dlg.showModal === "function") dlg.showModal(); else dlg.setAttribute("open", "");
+  ok.focus();
+}
+
 /** Serialises writes so the same document never gets two at once. */
 function write(fn) {
   S.writing = S.writing.then(fn, fn);
@@ -329,12 +353,12 @@ async function restoreBackup(file) {
   if (!parsed.ok) { viewSettings.restoreError = "Ese archivo no es una copia de seguridad de Nutri, o está dañado."; render(); return; }
   const { profile, days, measurements } = parsed.data;
   try {
-    for (const d of days) await write(() => refs.day(d.date).set({ date: d.date, gym_day: d.gym_day ?? null, meals: d.meals ?? [] }));
+    for (const d of days) await write(() => refs.day(d.date).set({ date: d.date, ...(typeof d.gym === "boolean" ? { gym: d.gym, cardio: !!d.cardio } : { gym_day: d.gym_day ?? null }), meals: d.meals ?? [] }));
     await write(() => refs.measurements().set({ entries: measurements }));
     await write(() => refs.profile().set({ ...profile, updated_at: new Date().toISOString() }));
     S.profile = profile; S.measurements = { entries: measurements };
     viewSettings.confirmRestore = null;
-    flash("ok", `Restauramos tu copia: ${days.length} días de comidas y ${measurements.length} medidas.`);
+    showSuccess(`Restauramos tu copia: ${days.length} días de comidas y ${measurements.length} medidas.`);
     location.hash = "#hoy";
   } catch (e) { flash("error", dbError(e)); }
   render();
@@ -404,8 +428,15 @@ function viewProfile() {
       field("weight_kg", "Peso (kg)", textInput("weight_kg", v.weight_kg === undefined ? "" : L.fmtNum(v.weight_kg), { inputmode: "decimal", "aria-describedby": "weight_kg-hint" }), "En kilos, podés usar coma. Ej: 62,5", errors.weight_kg),
       alertBox("warn", "Si estás embarazada, amamantando o tenés alguna condición médica, consultá con tu médico antes de seguir estos objetivos.")),
     h("section", { class: "card" },
-      h("h2", {}, "Tu entrenamiento"),
-      h("fieldset", {}, h("legend", {}, "¿Qué días vas al gimnasio?"), weekdayChips("gym_weekdays", v.gym_weekdays)),
+      h("h2", {}, "Tu actividad física"),
+      h("fieldset", {}, h("legend", {}, "¿Qué días hacés pesas o gimnasio?"), weekdayChips("gym_weekdays", v.gym_weekdays)),
+      h("fieldset", {}, h("legend", {}, "¿Qué días hacés cardio?"), weekdayChips("cardio_weekdays", v.cardio_weekdays)),
+      h("fieldset", {}, h("legend", {}, "¿Qué cardio hacés?"),
+        h("div", { class: "chips" }, Object.entries(L.CARDIO_LABELS).map(([value, label]) => h("label", { class: "chip" },
+          h("input", { type: "checkbox", name: "cardio_types", value, checked: (v.cardio_types ?? []).includes(value) }), label)))),
+      h("fieldset", {}, h("legend", {}, "¿Cuánto dura una sesión de cardio?"),
+        h("div", { class: "chips" }, [30, 45, 60, 90].map((m) => h("label", { class: "chip" },
+          h("input", { type: "radio", name: "cardio_minutes", value: m, checked: (v.cardio_minutes ?? 45) === m }), `${m} min`)))),
       h("fieldset", {}, h("legend", {}, "¿Otros entrenamientos suaves? (Pilates, yoga…)"), weekdayChips("other_weekdays", v.other_weekdays)),
       h("fieldset", {}, h("legend", {}, "¿Cuántos pasos hacés en un día normal?"), radios("steps_band", STEPS, v.steps_band),
         errors.steps_band ? h("p", { class: "err" }, errors.steps_band) : null)),
@@ -445,6 +476,9 @@ async function saveProfile(ev) {
     height_cm: L.parseDecimal(String(fd.get("height_cm") ?? "")),
     weight_kg: L.parseDecimal(String(fd.get("weight_kg") ?? "")),
     gym_weekdays: days("gym_weekdays"),
+    cardio_weekdays: days("cardio_weekdays"),
+    cardio_types: fd.getAll("cardio_types").filter((t) => t in L.CARDIO_LABELS),
+    cardio_minutes: [30, 45, 60, 90].includes(Number(fd.get("cardio_minutes"))) ? Number(fd.get("cardio_minutes")) : 45,
     other_weekdays: days("other_weekdays"),
     meatless_weekdays: days("meatless_weekdays"),
     steps_band: fd.get("steps_band"),
@@ -479,16 +513,24 @@ async function saveProfile(ev) {
   try {
     await write(() => refs.profile().set(doc));
     if (first || S.profile?.weight_kg !== p.weight_kg) await saveMeasurement(S.today, p.weight_kg, null);
-    flash("ok", first ? "¡Listo! Estos son tus objetivos para mantener el peso, ganar músculo y bajar grasa. Revisalos y cambiá lo que quieras." : "Guardamos tus datos.");
+    showSuccess(first ? "Calculamos tus objetivos para mantener el peso, ganar músculo y bajar grasa. Revisalos y cambiá lo que quieras." : "Guardamos tus datos.");
     location.hash = first ? "#objetivos" : "#ajustes";
     S.profile = doc; render();
   } catch (e) { flash("error", dbError(e)); render(); }
 }
 
 // ------------------------------------------------------------------ today
-function isGymToday() {
-  if (typeof S.day?.gym_day === "boolean") return S.day.gym_day;
-  return (S.profile.gym_weekdays ?? []).includes(L.isoWeekday(S.today));
+function activityToday() {
+  return L.activityFor(S.day, S.profile, L.isoWeekday(S.today));
+}
+
+function cardioKcal() {
+  const p = S.profile;
+  return L.cardioSessionKcal(p.weight_kg, p.cardio_types ?? [], p.cardio_minutes ?? 45);
+}
+
+function todayTargets() {
+  return L.targetsForActivity(S.profile.targets, activityToday(), cardioKcal());
 }
 
 function bar(label, value, target, unit) {
@@ -511,8 +553,8 @@ function summaryText(items) {
 
 function viewToday() {
   const p = S.profile;
-  const gym = isGymToday();
-  const t = L.targetsForDay(p.targets, gym);
+  const act = activityToday();
+  const t = todayTargets();
   const meals = S.day?.meals ?? [];
   const eaten = L.midpoints(L.totals(meals.flatMap((m) => m.items)));
   const meatless = (p.meatless_weekdays ?? []).includes(L.isoWeekday(S.today));
@@ -528,12 +570,13 @@ function viewToday() {
       h("a", { class: "btn primary", href: "#foto" }, S.imagesOk ? "Subí una foto de tu comida" : "Cargar una comida"),
       h("a", { class: "btn", href: "#ideas" }, "¿Qué como?")),
     h("section", { class: "stack", "aria-labelledby": "gym-q" },
-      h("p", { id: "gym-q", style: "font-weight:600" }, "¿Entrenás hoy en el gimnasio?"),
+      h("p", { id: "gym-q", style: "font-weight:600" }, "¿Qué entrenás hoy?"),
+      h("p", { class: "hint" }, "Tocá lo que hagas hoy. Si no tocás nada, es día de descanso."),
       h("div", { class: "toggle", role: "group", "aria-labelledby": "gym-q" },
-        h("button", { type: "button", "aria-pressed": String(gym), onclick: () => setGymDay(true) }, "Sí, hoy entreno"),
-        h("button", { type: "button", "aria-pressed": String(!gym), onclick: () => setGymDay(false) }, "No, hoy descanso"))),
+        h("button", { type: "button", "aria-pressed": String(act.gym), onclick: () => setActivity("gym") }, "Pesas"),
+        h("button", { type: "button", "aria-pressed": String(act.cardio), onclick: () => setActivity("cardio") }, "Cardio"))),
     h("section", { class: "card", "aria-labelledby": "today-h" },
-      h("h2", { id: "today-h" }, `Cómo venís hoy · ${gym ? "Día de gimnasio" : "Día de descanso"}`),
+      h("h2", { id: "today-h" }, `Cómo venís hoy · ${L.activityName(act)}`),
       h("ul", { class: "bars" },
         bar("Calorías", eaten.kcal, t.kcal, "kcal"),
         bar("Proteína", eaten.protein, t.protein, "g"),
@@ -563,11 +606,13 @@ function viewToday() {
 }
 
 function dayBody() {
-  return { date: S.today, gym_day: S.day?.gym_day ?? null, meals: S.day?.meals ?? [] };
+  const act = activityToday();
+  return { date: S.today, gym: act.gym, cardio: act.cardio, meals: S.day?.meals ?? [] };
 }
 
-async function setGymDay(value) {
-  const body = { ...dayBody(), gym_day: value };
+async function setActivity(kind) {
+  const body = dayBody();
+  body[kind] = !body[kind];
   S.day = body; render();
   try { await write(() => refs.day(S.today).set(body)); }
   catch (e) { flash("error", dbError(e)); render(); }
@@ -828,7 +873,7 @@ async function saveDraft() {
     S.draft = null;
     if (S.photo?.url) URL.revokeObjectURL(S.photo.url);
     S.photo = null;
-    flash("ok", "Guardamos tu comida.");
+    showSuccess("Guardamos tu comida.");
     location.hash = "#hoy";
   } catch (e) { d.error = dbError(e); }
   render();
@@ -837,15 +882,15 @@ async function saveDraft() {
 // ------------------------------------------------------------------ ideas ("¿Qué como?")
 function ideasContext() {
   const p = S.profile;
-  const gym = isGymToday();
-  const t = L.targetsForDay(p.targets, gym);
+  const act = activityToday();
+  const t = todayTargets();
   const eaten = L.midpoints(L.totals((S.day?.meals ?? []).flatMap((m) => m.items)));
   const mid = (r) => (r.min + r.max) / 2;
   const b12 = S.week.flatMap((d) => d.meals ?? []).flatMap((m) => m.items).filter((i) => i.b12).length;
   return {
     slot: L.mealTypeForHour(L.localHour(new Date(), tz())),
     remaining: { kcal: mid(t.kcal) - eaten.kcal, protein: mid(t.protein) - eaten.protein, carbs: mid(t.carbs) - eaten.carbs },
-    gymDay: gym,
+    gymDay: act.gym || act.cardio,
     meatless: (p.meatless_weekdays ?? []).includes(L.isoWeekday(S.today)),
     b12Low: b12 < 2,
     disliked: p.disliked_foods ?? [],
@@ -992,7 +1037,7 @@ async function onMeasurement(ev) {
   try {
     await saveMeasurement(date, weight, waist);
     if (weight !== null && date === S.today) await write(() => refs.profile().set({ ...S.profile, weight_kg: weight }));
-    flash("ok", "Guardamos tu medida.");
+    showSuccess("Guardamos tu medida.");
   } catch (e) { flash("error", dbError(e)); }
   render();
 }
@@ -1024,6 +1069,7 @@ function viewTargets() {
   return h("div", { class: "stack" },
     h("h1", {}, "Tus objetivos diarios"),
     h("p", {}, "Son rangos, no límites. Apuntá a quedar dentro del rango la mayoría de los días."),
+    (S.profile.cardio_weekdays ?? []).length ? h("p", { class: "muted" }, `Los días de cardio sumamos unas ${L.fmtNum(Math.round(cardioKcal() / 10) * 10)} kcal, todas en carbohidratos (${(S.profile.cardio_types ?? []).map((t) => L.CARDIO_LABELS[t]).join(", ") || "cardio"}, ${S.profile.cardio_minutes ?? 45} min). La proteína y las grasas no cambian.`) : null,
     h("p", { class: "muted" }, S.profile.targets_source === "user" ? "Editados por vos" : "Recomendados por Nutri"),
     h("form", { class: "stack", novalidate: true, onsubmit: saveTargets },
       TARGET_FIELDS.map(([key, label, unit, explain]) => h("fieldset", { class: "card" },
@@ -1052,7 +1098,7 @@ async function saveTargets(ev) {
   try {
     const doc = { ...S.profile, targets: next, targets_source: "user", updated_at: new Date().toISOString() };
     await write(() => refs.profile().set(doc));
-    S.profile = doc; flash("ok", "Guardamos tus objetivos.");
+    S.profile = doc; showSuccess("Guardamos tus objetivos.");
   } catch (e) { flash("error", dbError(e)); }
   render();
 }
@@ -1061,7 +1107,7 @@ async function resetTargets() {
   const p = S.profile;
   const targets = L.computeTargets({ sex: p.sex, ageYears: new Date().getFullYear() - p.birth_year, heightCm: p.height_cm, weightKg: p.weight_kg, stepsBand: p.steps_band });
   const doc = { ...p, targets, targets_source: "computed" };
-  try { await write(() => refs.profile().set(doc)); S.profile = doc; flash("ok", "Volvimos a los valores recomendados."); }
+  try { await write(() => refs.profile().set(doc)); S.profile = doc; showSuccess("Volvimos a los valores recomendados."); }
   catch (e) { flash("error", dbError(e)); }
   render();
 }
@@ -1128,7 +1174,7 @@ async function copyBackup() {
   try {
     await navigator.clipboard.writeText(await backupText());
     markBackup();
-    flash("ok", "Copiamos tu copia de seguridad. Pegala en una nota para guardarla.");
+    showSuccess("Copiamos tu copia de seguridad. Pegala en una nota para guardarla.");
   } catch { flash("error", "No pudimos copiar. Probá desde otro navegador o la computadora."); }
   render();
 }
@@ -1138,7 +1184,7 @@ async function exportData(kind) {
     const stamp = S.today;
     const data = kind === "json" ? await backupText() : L.mealsToCsv(await allDays());
     await S.downloads.save({ filename: `nutri-${kind === "json" ? "copia" : "comidas"}-${stamp}.${kind}`, data });
-    if (kind === "json") { markBackup(); flash("ok", "Listo, guardaste tu copia de seguridad."); render(); }
+    if (kind === "json") { markBackup(); showSuccess("Guardaste tu copia de seguridad."); render(); }
   } catch (e) {
     if (e?.code && !["cancelled", "dismissed", "declined"].includes(e.code)) {
       flash("error", "No pudimos preparar la descarga. Probá de nuevo."); render();

@@ -39,6 +39,21 @@ async function accessible(page: Page) {
   expect(r.violations.map((v) => `${v.id}: ${v.help} (${v.nodes.length})`)).toEqual([]);
 }
 
+/** The "¡Listo!" dialog shown after saving: check its text and close it. */
+async function success(page: Page, text: string | RegExp) {
+  const dialog = page.getByRole("dialog", { name: "¡Listo!" });
+  await expect(dialog).toContainText(text);
+  await dialog.getByRole("button", { name: "Listo" }).click();
+  await expect(dialog).toHaveCount(0);
+}
+
+/** Sets a Pesas/Cardio toggle to a state, whatever today's weekday made it. */
+async function setToggle(page: Page, name: string, on: boolean) {
+  const b = page.getByRole("button", { name, exact: true });
+  if ((await b.getAttribute("aria-pressed")) !== String(on)) await b.click();
+  await expect(b).toHaveAttribute("aria-pressed", String(on));
+}
+
 async function onboard(page: Page) {
   await expect(page.getByRole("heading", { name: "Contanos de vos" })).toBeVisible();
   await page.getByLabel(/Cómo querés que te llamemos/).fill("Vir");
@@ -46,10 +61,19 @@ async function onboard(page: Page) {
   await page.getByRole("radio", { name: "Femenino" }).check();
   await page.getByLabel("Altura (cm)").fill("177");
   await page.getByLabel("Peso (kg)").fill("62");
-  const gym = page.getByRole("group", { name: "¿Qué días vas al gimnasio?" });
+  const gym = page.getByRole("group", { name: "¿Qué días hacés pesas o gimnasio?" });
   for (const d of ["Lun", "Mar", "Jue", "Vie"]) await gym.getByText(d, { exact: true }).click();
+  await page
+    .getByRole("group", { name: "¿Qué días hacés cardio?" })
+    .getByText("Mié", { exact: true })
+    .click();
+  await page
+    .getByRole("group", { name: "¿Qué cardio hacés?" })
+    .getByText("Bici", { exact: true })
+    .click();
   await page.getByRole("radio", { name: "8.000 a 12.000" }).check();
   await page.getByRole("button", { name: "Calcular mis objetivos" }).click();
+  await success(page, /Calculamos tus objetivos/);
   await expect(page.getByRole("heading", { name: "Tus objetivos diarios" })).toBeVisible();
 }
 
@@ -81,9 +105,20 @@ test("ART-01 onboarding → targets → photo → edit → save → today → pr
   // Today
   await page.getByRole("link", { name: "Hoy" }).click();
   await expect(page.getByRole("heading", { name: "Hola, Vir" })).toBeVisible();
-  await page.getByRole("button", { name: "Sí, hoy entreno" }).click();
-  await expect(page.getByRole("heading", { name: /Día de gimnasio/ })).toBeVisible();
-  await page.getByRole("button", { name: "No, hoy descanso" }).click();
+  await setToggle(page, "Cardio", false);
+  await setToggle(page, "Pesas", false);
+  await expect(page.getByRole("heading", { name: /Día de descanso/ })).toBeVisible();
+  const restKcal = await page.getByRole("img", { name: /^Calorías:/ }).getAttribute("aria-label");
+  await setToggle(page, "Cardio", true);
+  await expect(page.getByRole("heading", { name: /Día de cardio/ })).toBeVisible();
+  // 45 min of bike for 62 kg ≈ +280 kcal, all as carbs
+  const cardioKcal = await page.getByRole("img", { name: /^Calorías:/ }).getAttribute("aria-label");
+  expect(cardioKcal).not.toBe(restKcal);
+  expect(cardioKcal).toContain("de 2.390 a 2.610");
+  await setToggle(page, "Pesas", true);
+  await expect(page.getByRole("heading", { name: /Pesas y cardio/ })).toBeVisible();
+  await setToggle(page, "Cardio", false);
+  await setToggle(page, "Pesas", false);
   await expect(page.getByRole("heading", { name: /Día de descanso/ })).toBeVisible();
 
   // Photo → estimate
@@ -111,7 +146,7 @@ test("ART-01 onboarding → targets → photo → edit → save → today → pr
   await page.getByLabel("¿Qué comida es?").selectOption("almuerzo");
   await page.getByRole("button", { name: "Guardar comida" }).click();
 
-  await expect(page.getByText("Guardamos tu comida.")).toBeVisible();
+  await success(page, "Guardamos tu comida.");
   const meal = page.getByRole("article").filter({ hasText: "Almuerzo" });
   await expect(meal.getByText("arroz blanco · ½ puño")).toBeVisible();
   await expect(meal.getByText("huevo duro · 1 unidad")).toBeVisible();
@@ -143,7 +178,7 @@ test("ART-01 onboarding → targets → photo → edit → save → today → pr
   await expect(page.getByText("Completá el peso, la cintura o los dos.")).toBeVisible();
   await page.getByLabel("Cintura (cm)").fill("74,5");
   await page.getByRole("button", { name: "Guardar medida" }).click();
-  await expect(page.getByText("Guardamos tu medida.")).toBeVisible();
+  await success(page, "Guardamos tu medida.");
   await expect(page.getByText("74,5 cm")).toBeVisible();
   await expect(page.getByText("62 kg")).toBeVisible();
   await accessible(page);
@@ -152,6 +187,7 @@ test("ART-01 onboarding → targets → photo → edit → save → today → pr
   await page.getByRole("link", { name: "Ajustes" }).click();
   await page.getByRole("button", { name: "Descargar comidas (CSV)" }).click();
   await page.getByRole("button", { name: "Hacer copia de seguridad" }).click();
+  await success(page, "Guardaste tu copia de seguridad.");
   const files = await page.evaluate(
     () => (window as unknown as { __downloads: { filename: string; data: string }[] }).__downloads,
   );
@@ -261,7 +297,7 @@ test("ART-04 save errors name the food and field, and '1/2' is a valid amount", 
   await expect(page.locator("#it0-amount")).toBeFocused();
   await page.locator("#it0-amount").fill("1/2");
   await page.getByRole("button", { name: "Guardar comida" }).click();
-  await expect(page.getByText("Guardamos tu comida.")).toBeVisible();
+  await success(page, "Guardamos tu comida.");
 });
 
 test("ART-05 ¿Qué como?: 3 ideas, favorites, hide, and 'Lo como' logs it", async ({ page }) => {
@@ -308,7 +344,7 @@ test("ART-05 ¿Qué como?: 3 ideas, favorites, hide, and 'Lo como' logs it", asy
     page.getByText("Ajustá las cantidades a lo que vas a comer y guardá."),
   ).toBeVisible();
   await page.getByRole("button", { name: "Guardar comida" }).click();
-  await expect(page.getByText("Guardamos tu comida.")).toBeVisible();
+  await success(page, "Guardamos tu comida.");
   const source = await page.evaluate(() => {
     const s = (
       window as unknown as {
@@ -356,12 +392,12 @@ test("ART-07 someone Claude won't let save in their account: data on the device,
   await onboard(page);
   await page.getByRole("link", { name: "Hoy" }).click();
   await expect(page.getByText("Tus datos están guardados solo en este dispositivo.")).toBeVisible();
-  await page.getByRole("button", { name: "Sí, hoy entreno" }).click();
+  await setToggle(page, "Cardio", true);
 
   // Survives a reload (same device)
   await page.reload();
   await expect(page.getByRole("heading", { name: "Hola, Vir" })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Sí, hoy entreno" })).toHaveAttribute(
+  await expect(page.getByRole("button", { name: "Cardio", exact: true })).toHaveAttribute(
     "aria-pressed",
     "true",
   );
@@ -369,7 +405,7 @@ test("ART-07 someone Claude won't let save in their account: data on the device,
   await page.getByRole("link", { name: "Ajustes" }).click();
   await expect(page.getByText(/^En este dispositivo\./)).toBeVisible();
   await page.getByRole("button", { name: "Hacer copia de seguridad" }).click();
-  await expect(page.getByText("Listo, guardaste tu copia de seguridad.")).toBeVisible();
+  await success(page, "Guardaste tu copia de seguridad.");
   const backup = await page.evaluate(() =>
     (window as unknown as { __downloads: { filename: string; data: string }[] }).__downloads.at(
       -1,
@@ -387,24 +423,20 @@ test("ART-07 someone Claude won't let save in their account: data on the device,
   await open(other, true, { isOwner: false, canWrite: false });
   await expect(other.getByRole("heading", { name: "Contanos de vos" })).toBeVisible();
   await other.getByText("¿Ya usabas Nutri en otro dispositivo? Restaurá tu copia").click();
-  await other
-    .getByLabel("Archivo de copia de Nutri (.json)")
-    .setInputFiles({
-      name: "copia.json",
-      mimeType: "application/json",
-      buffer: Buffer.from("no es json"),
-    });
+  await other.getByLabel("Archivo de copia de Nutri (.json)").setInputFiles({
+    name: "copia.json",
+    mimeType: "application/json",
+    buffer: Buffer.from("no es json"),
+  });
   await expect(other.getByRole("alert")).toContainText("no es una copia de seguridad de Nutri");
-  await other
-    .getByLabel("Archivo de copia de Nutri (.json)")
-    .setInputFiles({
-      name: "copia.json",
-      mimeType: "application/json",
-      buffer: Buffer.from(backup.data),
-    });
-  await expect(other.getByText(/Restauramos tu copia/)).toBeVisible();
+  await other.getByLabel("Archivo de copia de Nutri (.json)").setInputFiles({
+    name: "copia.json",
+    mimeType: "application/json",
+    buffer: Buffer.from(backup.data),
+  });
+  await success(other, /Restauramos tu copia/);
   await expect(other.getByRole("heading", { name: "Hola, Vir" })).toBeVisible();
-  await expect(other.getByRole("button", { name: "Sí, hoy entreno" })).toHaveAttribute(
+  await expect(other.getByRole("button", { name: "Cardio", exact: true })).toHaveAttribute(
     "aria-pressed",
     "true",
   );

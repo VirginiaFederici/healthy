@@ -240,3 +240,15 @@ file (or copied text where downloads aren't available) that can be restored in A
 first screen of a new device. If Claude ever lets outside viewers save to their account, the probe
 picks it up with no change to the app. Confirming the real behaviour needs one test with a second
 Claude account.
+
+## D-022 · Cardio and the "¡Listo!" dialog (2026-11-29, PO request)
+
+- Physical activity now has weights (gym) days and cardio days, cardio types (bici, correr,
+  funcional, otro) and session length (30/45/60/90 min). Cardio adds `(MET − 1) × kg × hours`
+  (Compendium 2011: bike ~7, running ~8.3, functional/circuit ~8, other ~6 METs; several types are
+  averaged), all as carbohydrates; protein and fat don't change. Weights and cardio on the same day
+  stack. On Hoy, "¿Qué entrenás hoy?" has two toggles (Pesas, Cardio); none = rest day. Old
+  `gym_day` values are still read.
+- Saving profile, targets, a meal, a measurement, a backup or a restore shows a "¡Listo!" modal
+  dialog (native `<dialog>`, focus on its button). Small preference changes (favorites, hidden
+  ideas) and deletions keep the inline message.
