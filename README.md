@@ -5,7 +5,24 @@ bajar grasa, sin cocinar ni pesar comida. App web instalable (PWA), pensada prim
 
 > Nutri da estimaciones orientativas. No reemplaza el consejo de un médico o nutricionista.
 
-**Estado:** Fase 1, hito M1 (cuentas, onboarding, objetivos, progreso). Ver
+**Estado:** la versión en uso es una **app dentro de Claude** (carpeta `claude-app/`), publicada en
+https://claude.ai/artifact/5soop7rU37uHPDhEcvdGt5. Usa la cuenta de Claude de cada persona para la IA, sin costo
+de API. La versión Next.js + Supabase (hitos M1 y M2) queda pausada en `src/` y `supabase/` (ver
+[`docs/decisions.md`](docs/decisions.md), D-019).
+
+## La app dentro de Claude (`claude-app/`)
+
+| Archivo      | Qué tiene                                                                           |
+| ------------ | ----------------------------------------------------------------------------------- |
+| `nutri.html` | Las pantallas (Hoy, Comida, ¿Qué como?, Progreso, Objetivos, Ajustes)               |
+| `logic.js`   | Objetivos, porciones, cardio, validación de lo que responde Claude, regla de ajuste |
+| `ideas.js`   | Las 42 ideas sin cocinar y cómo se ordenan                                          |
+| `storage.js` | Dónde se guardan los datos (cuenta de Claude o dispositivo) y copias de seguridad   |
+| `health.js`  | Lectura del export de Apple Health                                                  |
+
+Tests: `npm test` (cálculos) y `npx playwright test -c playwright.artifact.config.ts` (recorridos en iPhone y
+escritorio con un Claude simulado). Para publicar una versión nueva se usa la herramienta de artifacts de Claude
+Code con `claude-app/nutri.html` y los cuatro `.js` como archivos.
 [`docs/test-plan.md`](docs/test-plan.md) y [`docs/decisions.md`](docs/decisions.md).
 
 ## Qué hay en este repo
@@ -39,6 +56,15 @@ npm run dev                 # abrí http://localhost:3000
 - `npm run db:reset` borra todo lo local y vuelve a aplicar las migraciones.
 - `npm run db:stop` apaga Supabase local.
 
+### La IA en local
+
+- Con `AI_PROVIDER=mock` en `.env.local`, el análisis de fotos usa una **IA de prueba** que
+  siempre devuelve pollo, arroz y ensalada. No necesita clave ni gasta plata. Si escribís
+  "no-comida" en la nota simula una foto sin comida, y "falla" simula un error.
+- Para usar **Claude de verdad**: poné tu clave en `ANTHROPIC_API_KEY`, cambiá a
+  `AI_PROVIDER=anthropic` y reiniciá `npm run dev`. Cada foto cuesta unos centavos de dólar.
+- `npm run eval:photos` mide qué tan precisa es la estimación con fotos tuyas (ver `eval/README.md`).
+
 ## Tests
 
 | Comando                                                       | Qué prueba                                                  | Necesita       |
@@ -50,7 +76,7 @@ npm run dev                 # abrí http://localhost:3000
 
 Primera vez con e2e: `npx playwright install chromium webkit`.
 
-GitHub Actions corre todo esto en cada PR contra un Supabase local descartable. **CI nunca llama a
+GitHub Actions corre todo esto en cada PR contra un Supabase local descartable y con la IA de prueba. **CI nunca llama a
 la API real de Anthropic** y no necesita secretos.
 
 ## Publicar (Vercel + Supabase)

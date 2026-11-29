@@ -58,6 +58,7 @@ jobs:
             echo "NEXT_PUBLIC_SITE_URL=http://localhost:3000"
             echo "MAILPIT_URL=$MAILPIT_URL"
             echo "ANTHROPIC_MODEL=claude-opus-5-5"
+            echo "AI_PROVIDER=mock"
           } > .env.local
 
       - name: Check generated DB types are up to date
@@ -73,6 +74,9 @@ jobs:
 
       - name: End-to-end tests (iPhone + desktop)
         run: npm run test:e2e
+
+      - name: claude.ai artifact tests (fake viewer runtime)
+        run: npx playwright test -c playwright.artifact.config.ts
 
       - uses: actions/upload-artifact@v4
         if: failure()

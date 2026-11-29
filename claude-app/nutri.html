@@ -1,0 +1,1560 @@
+<title>Nutri</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,700&family=Figtree:wght@400;500;600&display=swap">
+<style>
+/* Layout: one narrow phone column; a fixed bottom tab bar; cards only for meals and forms.
+   Palette: stone greys, moss and lichen greens, ochre for warnings (earthy, not cream). */
+:root {
+  --bg: #ecebe4;
+  --surface: #f9f8f3;
+  --ink: #22261f;
+  --muted: #5c6055;
+  --line: #d3d1c6;
+  --accent: #4a6b3a;
+  --accent-ink: #f7f6f0;
+  --accent-soft: #dfe6d3;
+  --band: #c2d0ab;
+  --warn: #85561a;
+  --warn-soft: #f2e6cf;
+  --bad: #9b3a26;
+  --bad-soft: #f5e1da;
+  --info-soft: #e4e2d7;
+  --font-display: "Bricolage Grotesque", "Avenir Next", system-ui, sans-serif;
+  --font-body: "Figtree", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --r: 12px;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #191b17; --surface: #22251f; --ink: #e9e8e0; --muted: #a9ab9f; --line: #393c32;
+    --accent: #a3bf87; --accent-ink: #1a1f15; --accent-soft: #2f3a27; --band: #4c5f3b;
+    --warn: #dcab63; --warn-soft: #3a2f1c; --bad: #e9937d; --bad-soft: #3d221c; --info-soft: #2b2c25;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #191b17; --surface: #22251f; --ink: #e9e8e0; --muted: #a9ab9f; --line: #393c32;
+  --accent: #a3bf87; --accent-ink: #1a1f15; --accent-soft: #2f3a27; --band: #4c5f3b;
+  --warn: #dcab63; --warn-soft: #3a2f1c; --bad: #e9937d; --bad-soft: #3d221c; --info-soft: #2b2c25;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+body { background: var(--bg); color: var(--ink); font: 16px/1.5 var(--font-body); }
+.wrap { max-width: 34rem; margin: 0 auto; padding-block: 20px 110px;
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px));
+  display: flex; flex-direction: column; gap: 20px; }
+h1, h2, h3 { font-family: var(--font-display); line-height: 1.15; margin: 0; text-wrap: balance; }
+h1 { font-size: 1.9rem; letter-spacing: -0.01em; }
+h2 { font-size: 1.25rem; }
+h3 { font-size: 1.05rem; }
+p { margin: 0; }
+.muted { color: var(--muted); font-size: 0.9rem; }
+.stack { display: flex; flex-direction: column; gap: 12px; }
+.row { display: flex; gap: 12px; flex-wrap: wrap; }
+.row > * { flex: 1 1 8rem; min-width: 0; }
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r); padding: 16px; display: flex; flex-direction: column; gap: 12px; }
+label, legend { font-weight: 600; font-size: 0.92rem; }
+.field { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+input[type=text], input[type=date], input:not([type]), select, textarea {
+  font: inherit; color: var(--ink); background: var(--surface); border: 1px solid var(--muted);
+  border-radius: 10px; padding: 10px 12px; min-height: 44px; width: 100%; }
+textarea { resize: vertical; }
+:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+.hint { color: var(--muted); font-size: 0.85rem; }
+.err { color: var(--bad); font-size: 0.88rem; font-weight: 600; }
+button, .btn { font: 600 1rem var(--font-body); min-height: 46px; border-radius: 10px; padding: 10px 16px; cursor: pointer;
+  border: 1px solid var(--muted); background: var(--surface); color: var(--ink); text-align: center; }
+button.primary, .btn.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+button.link { background: none; border: none; color: var(--accent); text-decoration: underline; min-height: 44px; padding: 8px 4px; font-weight: 600; }
+button.danger { color: var(--bad); border-color: var(--bad); }
+button:disabled { opacity: 0.55; cursor: default; }
+fieldset { border: 0; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.chip { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; min-width: 3.4rem;
+  padding: 8px 12px; border: 1px solid var(--muted); border-radius: 999px; background: var(--surface); cursor: pointer; font-weight: 500; }
+.chip:has(input:checked) { background: var(--accent-soft); border-color: var(--accent); color: var(--ink); font-weight: 600; }
+.chip:has(input:focus-visible) { outline: 3px solid var(--accent); outline-offset: 2px; }
+.chip { position: relative; }
+.chip input { position: absolute; left: 0; top: 0; opacity: 0; width: 1px; height: 1px; margin: 0; }
+.choice { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 8px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); cursor: pointer; }
+.choice:has(input:checked) { border-color: var(--accent); background: var(--accent-soft); }
+.choice input { accent-color: var(--accent); width: 18px; height: 18px; }
+.alert { border-radius: 10px; padding: 10px 12px; font-size: 0.95rem; }
+.alert.error { background: var(--bad-soft); color: var(--ink); border: 1px solid var(--bad); }
+.alert.ok { background: var(--accent-soft); border: 1px solid var(--accent); }
+.alert.info { background: var(--info-soft); border: 1px solid var(--line); }
+.alert.warn { background: var(--warn-soft); border: 1px solid var(--warn); }
+.toggle { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.toggle button[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+.bars { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 14px; }
+.bar-head { display: flex; justify-content: space-between; gap: 8px; font-size: 0.92rem; }
+.bar-head span:last-child { color: var(--muted); font-variant-numeric: tabular-nums; }
+.track { position: relative; height: 12px; border-radius: 999px; background: var(--line); overflow: hidden; }
+.track .band { position: absolute; top: 0; bottom: 0; background: var(--band); }
+.track .fill { position: absolute; top: 0; bottom: 0; left: 0; border-radius: 999px; background: var(--accent); }
+.track .fill.off { background: var(--warn); }
+.meal-items { list-style: none; margin: 0; padding: 0; font-size: 0.95rem; }
+.meal-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.photo-pick { display: flex; align-items: center; justify-content: center; min-height: 120px; border: 2px dashed var(--accent); border-radius: var(--r);
+  background: var(--surface); color: var(--accent); font-weight: 700; cursor: pointer; text-align: center; padding: 16px; }
+.photo-pick:has(input:focus-visible) { outline: 3px solid var(--accent); outline-offset: 2px; }
+.photo-pick { position: relative; }
+.photo-row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.photo-row .photo-pick { min-height: 96px; }
+.photo-pick input { position: absolute; left: 0; top: 0; opacity: 0; width: 1px; height: 1px; margin: 0; }
+.preview { width: 100%; max-height: 260px; object-fit: cover; border-radius: var(--r); }
+.item-card { border: 1px solid var(--line); border-radius: 10px; padding: 12px; display: flex; flex-direction: column; gap: 10px; background: var(--surface); }
+.amount-row { display: grid; grid-template-columns: 6.5rem 1fr; gap: 10px; }
+.amount-row > * { min-width: 0; }
+details summary { cursor: pointer; color: var(--accent); font-weight: 600; min-height: 44px; display: flex; align-items: center; }
+.macro-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.summary { font-size: 0.9rem; color: var(--muted); font-variant-numeric: tabular-nums; }
+details ul { margin: 0; padding-left: 1.2rem; display: flex; flex-direction: column; gap: 4px; }
+.history { list-style: none; margin: 0; padding: 0; }
+.history li { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 6px 0; border-bottom: 1px solid var(--line); font-variant-numeric: tabular-nums; }
+.tabs { position: fixed; left: 0; right: 0; bottom: 0; z-index: 5; background: var(--surface); border-top: 1px solid var(--line);
+  padding-bottom: env(safe-area-inset-bottom, 0px); padding-left: env(safe-area-inset-left, 0px); padding-right: env(safe-area-inset-right, 0px); }
+.tabs ul { list-style: none; margin: 0 auto; padding: 0; max-width: 34rem; display: grid; grid-template-columns: repeat(5, 1fr); }
+.tabs a { display: flex; align-items: center; justify-content: center; min-height: 56px; color: var(--muted); text-decoration: none; font-size: 0.85rem; font-weight: 600; }
+.tabs a[aria-current="page"] { color: var(--accent); box-shadow: inset 0 3px 0 var(--accent); }
+.disclaimer { font-size: 0.8rem; color: var(--muted); text-align: center; }
+.brand { font-family: var(--font-display); font-weight: 700; color: var(--accent); font-size: 1.1rem; letter-spacing: 0.02em; }
+dialog.success { border: 1px solid var(--line); border-radius: 16px; padding: 24px; max-width: min(22rem, calc(100vw - 32px));
+  background: var(--surface); color: var(--ink); text-align: center; }
+dialog.success::backdrop { background: rgb(20 22 18 / 0.5); }
+dialog.success .stack { align-items: center; }
+.success-mark { width: 56px; height: 56px; border-radius: 50%; display: grid; place-items: center; font-size: 1.8rem; font-weight: 700;
+  background: var(--accent-soft); color: var(--accent); }
+dialog.success button { min-width: 10rem; }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
+</style>
+
+<div class="wrap">
+  <p class="brand">Nutri</p>
+  <main id="app" class="stack" aria-live="polite">
+    <section class="card">
+      <h1>Cargando tus datos…</h1>
+      <p class="muted">Nutri guarda todo de forma privada en tu cuenta de Claude.</p>
+    </section>
+  </main>
+  <p class="disclaimer">Nutri da estimaciones orientativas. No reemplaza el consejo de un médico o nutricionista.</p>
+</div>
+<nav class="tabs" aria-label="Navegación principal" id="tabs" hidden>
+  <ul>
+    <li><a href="#hoy">Hoy</a></li>
+    <li><a href="#foto">Comida</a></li>
+    <li><a href="#progreso">Progreso</a></li>
+    <li><a href="#objetivos">Objetivos</a></li>
+    <li><a href="#ajustes">Ajustes</a></li>
+  </ul>
+</nav>
+
+<script type="module">
+import * as L from "./logic.js";
+import * as I from "./ideas.js";
+import * as St from "./storage.js";
+import * as H from "./health.js";
+
+// The publish skeleton has no lang attribute; screen readers need it to pronounce Spanish.
+document.documentElement.lang = "es-AR";
+
+// ------------------------------------------------------------------ helpers
+const $app = document.getElementById("app");
+const $tabs = document.getElementById("tabs");
+
+/** Builds DOM safely: every string becomes a text node, never markup. */
+function h(tag, attrs = {}, ...children) {
+  const el = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs || {})) {
+    if (v === null || v === undefined || v === false) continue;
+    if (k === "class") el.className = v;
+    else if (k === "style") el.setAttribute("style", v);
+    else if (k.startsWith("on")) el.addEventListener(k.slice(2), v);
+    else if (k === "value") el.value = v;
+    else if (k === "checked") el.checked = !!v;
+    else el.setAttribute(k, v === true ? "" : String(v));
+  }
+  for (const c of children.flat(Infinity)) {
+    if (c === null || c === undefined || c === false) continue;
+    el.append(c instanceof Node ? c : document.createTextNode(String(c)));
+  }
+  return el;
+}
+const newId = () =>
+  globalThis.crypto?.randomUUID?.() ?? `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+/** Like el.append(), but skips null/false: append(null) would print the text "null". */
+const appendAll = (el, ...children) => el.append(...children.flat().filter((c) => c !== null && c !== undefined && c !== false));
+const alertBox = (kind, text) => h("div", { class: `alert ${kind}`, role: kind === "error" ? "alert" : "status" }, text);
+const field = (id, label, input, hint, error) =>
+  h("div", { class: "field" },
+    h("label", { for: id }, label), input,
+    hint ? h("p", { class: "hint", id: `${id}-hint` }, hint) : null,
+    error ? h("p", { class: "err", id: `${id}-err` }, error) : null);
+const textInput = (id, value, extra = {}) =>
+  h("input", { id, name: id, value: value ?? "", autocomplete: "off", ...extra });
+
+const WEEKDAYS = ["Lun", "Mar", "Mié", "Jue", "Vie", "Sáb", "Dom"];
+const WEEKDAYS_LONG = ["Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado", "Domingo"];
+const MEAL_TYPES = { desayuno: "Desayuno", almuerzo: "Almuerzo", merienda: "Merienda", cena: "Cena", colacion: "Colación" };
+const MACRO_LABEL = { kcal: "Calorías", protein: "Proteína (g)", carbs: "Carbohidratos (g)", fat: "Grasas (g)", fiber: "Fibra (g)" };
+const STEPS = { lt5k: "Menos de 5.000", "5k_8k": "5.000 a 8.000", "8k_12k": "8.000 a 12.000", gt12k: "Más de 12.000" };
+const COOKING = { no_cocino: "No cocino", basico: "Lo básico (microondas, hervir)", cocino: "Sí, cocino" };
+
+const SAMPLE_ERRORS = {
+  not_granted: "No le diste permiso a Nutri para usar Claude. Podés cargar la comida a mano.",
+  sampling_disabled: "Claude no está disponible en tu cuenta ahora. Podés cargar la comida a mano.",
+  rate_limited: "Llegaste al límite de uso de Claude por ahora. Probá más tarde o cargala a mano.",
+  session_expired: "Tu sesión de Claude venció. Volvé a ingresar a Claude y probá de nuevo.",
+  image_rejected: "No pudimos leer esa foto. Probá con otra (JPG o PNG).",
+  refused: "Claude no pudo analizar esta foto. Probá con otra o cargala a mano.",
+  invalid_json: "No pudimos entender la estimación. Probá de nuevo o cargala a mano.",
+  empty_completion: "No pudimos estimar esta foto. Probá con otra o cargala a mano.",
+  images_unavailable: "Desde acá no se pueden mandar fotos a Claude. Cargá la comida a mano.",
+  upstream_error: "Hubo un problema de conexión con Claude. Probá de nuevo.",
+};
+const sampleError = (code) => SAMPLE_ERRORS[code] ?? SAMPLE_ERRORS.upstream_error;
+
+// ------------------------------------------------------------------ state
+const S = {
+  db: null, sample: null, downloads: null, uid: null, imagesOk: false,
+  profile: undefined,        // undefined = loading, null = none yet
+  today: L.localDate(new Date()),
+  day: null,                 // today's doc body
+  week: [],                  // this week's day docs (for B12)
+  measurements: { entries: [] },
+  flash: null,               // one-shot message for the next render
+  draft: null,               // meal being reviewed
+  photo: null,               // { file, url }
+  busy: null,                // { label, abort }
+  photoError: null,
+  writing: Promise.resolve(),
+};
+const tz = () => S.profile?.timezone || L.DEFAULT_TZ;
+const refs = {
+  profile: () => S.db.doc(`data/users/${S.uid}/profile`),
+  days: () => refs.profile().collection("days"),
+  day: (d) => refs.days().doc(d),
+  measurements: () => S.db.doc(`data/users/${S.uid}/measurements`),
+};
+
+/** Shows a message on the next renders (see render()). */
+function flash(kind, text) { S.flash = { kind, text, at: Date.now() }; }
+
+/** "¡Listo!" dialog after data is saved. Lives outside #app so redraws don't remove it. */
+function showSuccess(text) {
+  document.getElementById("success-dialog")?.remove();
+  const ok = h("button", { class: "primary", type: "button" }, "Listo");
+  const dlg = h("dialog", { id: "success-dialog", class: "success", "aria-labelledby": "success-title", "aria-describedby": "success-text" },
+    h("div", { class: "stack" },
+      h("div", { class: "success-mark", "aria-hidden": "true" }, "✓"),
+      h("h2", { id: "success-title" }, "¡Listo!"),
+      h("p", { id: "success-text" }, text),
+      ok));
+  ok.addEventListener("click", () => dlg.close());
+  dlg.addEventListener("close", () => dlg.remove());
+  document.body.append(dlg);
+  if (typeof dlg.showModal === "function") dlg.showModal(); else dlg.setAttribute("open", "");
+  ok.focus();
+}
+
+/** Serialises writes so the same document never gets two at once. */
+function write(fn) {
+  S.writing = S.writing.then(fn, fn);
+  return S.writing;
+}
+
+// ------------------------------------------------------------------ boot
+async function boot() {
+  const claude = window.claude;
+  if (!claude?.use) return renderOutside();
+  const [db, user, sample, downloads] = await Promise.all([
+    claude.use("db"), claude.use("user"), claude.use("sample"), claude.use("downloads"),
+  ]);
+  S.sample = sample; S.downloads = downloads;
+  const uid = user ? await user.id().catch(() => null) : null;
+  S.accountName = user?.me ? ((await user.me().catch(() => null))?.name || "") : "";
+  const isOwner = user ? await user.isOwner().catch(() => false) : false;
+
+  // Save in the Claude account when Claude allows it; otherwise on this device.
+  const local = St.deviceStorage();
+  const deviceDb = local ? St.createDeviceDb(local, uid ?? "anon") : null;
+  S.mode = await St.chooseMode({ db, uid, isOwner, device: deviceDb });
+  if (S.mode === "device" && !deviceDb) return renderNoAccount();
+  S.db = S.mode === "account" ? db : deviceDb;
+  S.uid = uid ?? "anon";
+  S.backupKey = `nutri:v1:${S.uid}:last-backup`;
+  if (sample) {
+    const limits = await sample.limits().catch(() => null);
+    S.imagesOk = Boolean(limits?.images);
+  }
+  const timer = setTimeout(() => {
+    if (S.profile === undefined) { flash("warn", "Tus datos están tardando en cargar. Revisá tu conexión."); render(); }
+  }, 10000);
+  refs.profile().onSnapshot((snap) => {
+    clearTimeout(timer);
+    S.profile = snap.exists ? snap.data() : null;
+    if (S.profile) S.today = L.localDate(new Date(), tz());
+    subscribeDays();
+    render();
+  }, (e) => { clearTimeout(timer); flash("error", dbError(e)); render(); });
+  refs.measurements().onSnapshot((snap) => {
+    S.measurements = snap.exists ? snap.data() : { entries: [] };
+    if (route() === "progreso") render();
+  }, () => {});
+  window.addEventListener("hashchange", () => {
+    if (S.flash && Date.now() - S.flash.at > 1000) S.flash = null;
+    render();
+    // A new screen always starts at the top, and screen readers land on its title.
+    window.scrollTo({ top: 0, left: 0, behavior: "instant" });
+    const title = $app.querySelector("h1");
+    if (title) { title.setAttribute("tabindex", "-1"); title.focus({ preventScroll: true }); }
+  });
+}
+
+let daysSubscribed = null;
+function subscribeDays() {
+  const from = L.addDays(S.today, -56);
+  if (daysSubscribed === from) return;
+  daysSubscribed = from;
+  refs.days().where("date", ">=", from).onSnapshot((snap) => {
+    S.recent = snap.docs.map((d) => d.data());
+    const ws = L.weekStart(S.today);
+    S.week = S.recent.filter((d) => d.date >= ws);
+    S.day = S.recent.find((d) => d.date === S.today) ?? null;
+    if (["hoy", "", "progreso", "objetivos"].includes(route())) render();
+  }, (e) => { flash("error", dbError(e)); render(); });
+}
+
+function dbError(e) {
+  if (e?.code === "quota_exceeded") return "Se llenó el espacio de datos. Exportá y borrá datos viejos desde Ajustes.";
+  if (e?.code === "revoked" || e?.code === "not_granted") return "Nutri ya no tiene acceso a tus datos en esta vista.";
+  if (e?.code === "invalid_argument") return "No tenés permiso para guardar datos en esta app. Pedile a quien te la compartió que te dé acceso de edición.";
+  return "No pudimos guardar o leer tus datos. Probá de nuevo en un rato.";
+}
+
+/** Signed in, but Claude gives this viewer no private space on this app (e.g. a guest from outside). */
+function renderNoAccount() {
+  $tabs.hidden = true;
+  $app.replaceChildren(h("section", { class: "card" },
+    h("h1", {}, "No hay dónde guardar tus datos"),
+    h("p", {}, "Claude no permite guardar en tu cuenta desde esta app, y este navegador tiene bloqueado el almacenamiento (por ejemplo, en una ventana privada)."),
+    h("p", {}, "Abrí Nutri en una ventana normal o desde la app de Claude.")));
+}
+
+// ------------------------------------------------------------------ backups (both modes)
+function lastBackup() {
+  try { return Number(localStorage.getItem(S.backupKey)) || 0; } catch { return 0; }
+}
+function markBackup() {
+  try { localStorage.setItem(S.backupKey, String(Date.now())); } catch { /* not critical */ }
+}
+const backupDue = () => S.mode === "device" && Date.now() - lastBackup() > 7 * 86_400_000;
+
+async function backupText() {
+  const days = await allDays();
+  return JSON.stringify({ exported_at: new Date().toISOString(), app: "nutri", version: 1,
+    profile: S.profile, measurements: S.measurements.entries ?? [], days }, null, 2);
+}
+
+async function restoreBackup(file) {
+  viewSettings.restoreError = null;
+  if (!file) return;
+  if (file.size > 10 * 1024 * 1024) { viewSettings.restoreError = "Ese archivo es demasiado grande para ser una copia de Nutri."; render(); return; }
+  const parsed = St.parseBackup(await file.text());
+  if (!parsed.ok) { viewSettings.restoreError = "Ese archivo no es una copia de seguridad de Nutri, o está dañado."; render(); return; }
+  const { profile, days, measurements } = parsed.data;
+  try {
+    for (const d of days) await write(() => refs.day(d.date).set({ ...d, meals: d.meals ?? [] }));
+    await write(() => refs.measurements().set({ entries: measurements }));
+    await write(() => refs.profile().set({ ...profile, updated_at: new Date().toISOString() }));
+    S.profile = profile; S.measurements = { entries: measurements };
+    viewSettings.confirmRestore = null;
+    showSuccess(`Restauramos tu copia: ${days.length} días de comidas y ${measurements.length} medidas.`);
+    location.hash = "#hoy";
+  } catch (e) { flash("error", dbError(e)); }
+  render();
+}
+
+function renderOutside() {
+  $tabs.hidden = true;
+  $app.replaceChildren(h("section", { class: "card" },
+    h("h1", {}, "Abrí Nutri dentro de Claude"),
+    h("p", {}, "Nutri usa tu cuenta de Claude para analizar fotos y guardar tus datos de forma privada. Abrila desde claude.ai o desde la app de Claude con tu sesión iniciada.")));
+}
+
+// ------------------------------------------------------------------ routing
+const ROUTES = ["hoy", "foto", "ideas", "progreso", "objetivos", "ajustes", "perfil"];
+function route() {
+  const r = location.hash.replace("#", "");
+  return ROUTES.includes(r) ? r : "hoy";
+}
+
+function render() {
+  if (S.profile === undefined) return;
+  // The app may stay open past midnight: keep "today" current.
+  const now = L.localDate(new Date(), tz());
+  if (now !== S.today) { S.today = now; S.day = S.week.find((d) => d.date === now) ?? null; subscribeDays(); }
+  // Messages survive redraws caused by live data for a few seconds, and are dropped when
+  // the person navigates somewhere else.
+  const flash = S.flash && Date.now() - S.flash.at < 6000 ? S.flash : null;
+  if (!S.profile || route() === "perfil") {
+    $tabs.hidden = !S.profile;
+    $app.replaceChildren(...[flash && alertBox(flash.kind, flash.text), viewProfile()].filter(Boolean));
+    return;
+  }
+  $tabs.hidden = false;
+  const r = route();
+  for (const a of $tabs.querySelectorAll("a")) {
+    if (a.getAttribute("href") === `#${r === "ideas" ? "hoy" : r}`) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current");
+  }
+  const view = { hoy: viewToday, foto: viewMeal, ideas: viewIdeas, progreso: viewProgress, objetivos: viewTargets, ajustes: viewSettings }[r]();
+  $app.replaceChildren(...[flash && alertBox(flash.kind, flash.text), view].filter(Boolean));
+}
+
+// ------------------------------------------------------------------ profile / onboarding
+function viewProfile() {
+  const p = S.profile ?? {};
+  const first = !S.profile;
+  const errors = viewProfile.errors ?? {};
+  viewProfile.errors = null;
+  const v = viewProfile.values ?? p;
+  viewProfile.values = null;
+  const weekdayChips = (name, selected = []) => h("div", { class: "chips" },
+    WEEKDAYS.map((d, i) => h("label", { class: "chip" },
+      h("input", { type: "checkbox", name, value: i + 1, checked: selected.includes(i + 1) }),
+      h("abbr", { title: WEEKDAYS_LONG[i], style: "text-decoration:none" }, d))));
+  const radios = (name, options, selected) => h("div", { class: "stack", style: "gap:8px" },
+    Object.entries(options).map(([value, label]) => h("label", { class: "choice" },
+      h("input", { type: "radio", name, value, checked: selected === value }), label)));
+
+  const form = h("form", { class: "stack", novalidate: true, onsubmit: saveProfile },
+    h("section", { class: "card" },
+      h("h2", {}, "Tu cuerpo"),
+      field("display_name", "¿Cómo querés que te llamemos? (opcional)", textInput("display_name", v.display_name, { maxlength: 60, autocomplete: "given-name" })),
+      field("birth_year", "Año de nacimiento", textInput("birth_year", v.birth_year, { inputmode: "numeric", maxlength: 4, "aria-describedby": "birth_year-hint" }),
+        "Solo el año, con 4 números. Ej: 1991", errors.birth_year),
+      h("fieldset", {}, h("legend", {}, "Sexo biológico"), h("p", { class: "hint" }, "Lo usamos solo para la fórmula de energía."),
+        radios("sex", { female: "Femenino", male: "Masculino" }, v.sex), errors.sex ? h("p", { class: "err" }, errors.sex) : null),
+      field("height_cm", "Altura (cm)", textInput("height_cm", v.height_cm, { inputmode: "decimal", "aria-describedby": "height_cm-hint" }), "En centímetros. Ej: 177", errors.height_cm),
+      field("weight_kg", "Peso (kg)", textInput("weight_kg", v.weight_kg === undefined ? "" : L.fmtNum(v.weight_kg), { inputmode: "decimal", "aria-describedby": "weight_kg-hint" }), "En kilos, podés usar coma. Ej: 62,5", errors.weight_kg),
+      alertBox("warn", "Si estás embarazada, amamantando o tenés alguna condición médica, consultá con tu médico antes de seguir estos objetivos.")),
+    h("section", { class: "card" },
+      h("h2", {}, "Tu actividad física"),
+      h("fieldset", {}, h("legend", {}, "¿Qué días hacés pesas o gimnasio?"), weekdayChips("gym_weekdays", v.gym_weekdays)),
+      h("fieldset", {}, h("legend", {}, "¿Qué días hacés cardio?"), weekdayChips("cardio_weekdays", v.cardio_weekdays)),
+      h("fieldset", {}, h("legend", {}, "¿Qué cardio hacés?"),
+        h("div", { class: "chips" }, Object.entries(L.CARDIO_LABELS).map(([value, label]) => h("label", { class: "chip" },
+          h("input", { type: "checkbox", name: "cardio_types", value, checked: (v.cardio_types ?? []).includes(value) }), label)))),
+      h("fieldset", {}, h("legend", {}, "¿Cuánto dura una sesión de cardio?"),
+        h("div", { class: "chips" }, [30, 45, 60, 90].map((m) => h("label", { class: "chip" },
+          h("input", { type: "radio", name: "cardio_minutes", value: m, checked: (v.cardio_minutes ?? 45) === m }), `${m} min`)))),
+      h("fieldset", {}, h("legend", {}, "¿Otros entrenamientos suaves? (Pilates, yoga…)"), weekdayChips("other_weekdays", v.other_weekdays)),
+      h("fieldset", {}, h("legend", {}, "¿Cuántos pasos hacés en un día normal?"), radios("steps_band", STEPS, v.steps_band),
+        errors.steps_band ? h("p", { class: "err" }, errors.steps_band) : null)),
+    h("section", { class: "card" },
+      h("h2", {}, "Tu comida"),
+      h("fieldset", {}, h("legend", {}, "¿Qué días no comés carne ni pescado?"), weekdayChips("meatless_weekdays", v.meatless_weekdays)),
+      field("liked_foods", "Comidas que te gustan", textInput("liked_foods", (v.liked_foods ?? []).join(", ")), "Separalas con comas. Ej: pollo, yogur, banana"),
+      field("disliked_foods", "Comidas que no te gustan", textInput("disliked_foods", (v.disliked_foods ?? []).join(", ")), "Separalas con comas."),
+      h("fieldset", {}, h("legend", {}, "¿Cocinás?"), radios("cooking", COOKING, v.cooking ?? "no_cocino"))),
+    h("button", { class: "primary", type: "submit" }, first ? "Calcular mis objetivos" : "Guardar mis datos"),
+    first ? null : h("a", { class: "btn", href: "#ajustes" }, "Volver"));
+
+  return h("div", { class: "stack" },
+    h("h1", {}, first ? "Contanos de vos" : "Editar mis datos"),
+    first ? h("p", {}, "Con estos datos calculamos tus objetivos diarios. Después los podés cambiar cuando quieras.") : null,
+    first ? h("details", { class: "card", open: viewSettings.restoreError ? true : undefined },
+      h("summary", {}, "¿Ya usabas Nutri en otro dispositivo? Restaurá tu copia"),
+      h("div", { class: "field" },
+        h("label", { for: "restore-first" }, "Archivo de copia de Nutri (.json)"),
+        h("input", { type: "file", id: "restore-first", accept: "application/json,.json", onchange: (e) => restoreBackup(e.target.files?.[0]) })),
+      viewSettings.restoreError ? alertBox("error", viewSettings.restoreError) : null) : null,
+    Object.keys(errors).length ? alertBox("error", "Revisá los campos marcados.") : null,
+    form);
+}
+
+async function saveProfile(ev) {
+  ev.preventDefault();
+  const fd = new FormData(ev.target);
+  const days = (n) => fd.getAll(n).map(Number).filter((d) => d >= 1 && d <= 7).sort((a, b) => a - b);
+  const list = (n) => [...new Set(String(fd.get(n) ?? "").split(",").map((s) => s.trim().toLowerCase()).filter(Boolean))].slice(0, 30).map((s) => s.slice(0, 40));
+  const year = new Date().getFullYear();
+  const by = String(fd.get("birth_year") ?? "").trim();
+  const p = {
+    display_name: String(fd.get("display_name") ?? "").trim().slice(0, 60),
+    birth_year: /^\d{4}$/.test(by) ? Number(by) : null,
+    sex: fd.get("sex"),
+    height_cm: L.parseDecimal(String(fd.get("height_cm") ?? "")),
+    weight_kg: L.parseDecimal(String(fd.get("weight_kg") ?? "")),
+    gym_weekdays: days("gym_weekdays"),
+    cardio_weekdays: days("cardio_weekdays"),
+    cardio_types: fd.getAll("cardio_types").filter((t) => t in L.CARDIO_LABELS),
+    cardio_minutes: [30, 45, 60, 90].includes(Number(fd.get("cardio_minutes"))) ? Number(fd.get("cardio_minutes")) : 45,
+    other_weekdays: days("other_weekdays"),
+    meatless_weekdays: days("meatless_weekdays"),
+    steps_band: fd.get("steps_band"),
+    liked_foods: list("liked_foods"),
+    disliked_foods: list("disliked_foods"),
+    cooking: COOKING[fd.get("cooking")] ? fd.get("cooking") : "no_cocino",
+    timezone: S.profile?.timezone ?? L.DEFAULT_TZ,
+  };
+  const inputs = { sex: p.sex, ageYears: p.birth_year ? year - p.birth_year : NaN, heightCm: p.height_cm, weightKg: p.weight_kg, stepsBand: p.steps_band };
+  const bad = L.validateTargetInputs(inputs);
+  const errors = {};
+  if (!/^\d{4}$/.test(by)) errors.birth_year = "Escribí solo el año, con 4 números. Ej: 1991";
+  else if (bad.birthYear) errors.birth_year = "Nutri es para mayores de 18 años.";
+  if (bad.sex) errors.sex = "Elegí una opción.";
+  if (bad.heightCm) errors.height_cm = "Escribí tu altura en centímetros, entre 100 y 250. Ej: 177";
+  if (bad.weightKg) errors.weight_kg = "Escribí tu peso en kilos, entre 30 y 300. Ej: 62,5";
+  if (bad.stepsBand) errors.steps_band = "Elegí una opción.";
+  if (Object.keys(errors).length) {
+    viewProfile.errors = errors; viewProfile.values = p; render();
+    document.querySelector(".err")?.closest(".field, fieldset")?.querySelector("input")?.focus();
+    return;
+  }
+  const first = !S.profile;
+  const keepUserTargets = S.profile?.targets_source === "user";
+  const doc = {
+    ...S.profile, ...p,
+    targets: keepUserTargets ? S.profile.targets : L.computeTargets(inputs),
+    targets_source: keepUserTargets ? "user" : "computed",
+    created_at: S.profile?.created_at ?? new Date().toISOString(),
+    updated_at: new Date().toISOString(),
+  };
+  try {
+    await write(() => refs.profile().set(doc));
+    if (first || S.profile?.weight_kg !== p.weight_kg) await saveMeasurement(S.today, p.weight_kg, null);
+    showSuccess(first ? "Calculamos tus objetivos para mantener el peso, ganar músculo y bajar grasa. Revisalos y cambiá lo que quieras." : "Guardamos tus datos.");
+    location.hash = first ? "#objetivos" : "#ajustes";
+    S.profile = doc; render();
+  } catch (e) { flash("error", dbError(e)); render(); }
+}
+
+// ------------------------------------------------------------------ today
+function activityToday() {
+  return L.activityFor(S.day, S.profile, L.isoWeekday(S.today));
+}
+
+function cardioKcal() {
+  const p = S.profile;
+  return L.cardioSessionKcal(p.weight_kg, p.cardio_types ?? [], p.cardio_minutes ?? 45);
+}
+
+/** Cardio energy for today: logged cardio workouts if any, otherwise the usual session. */
+function todayCardioKcal() {
+  const logged = (S.day?.workouts ?? []).filter((w) => H.CARDIO_KINDS.includes(w.kind));
+  if (!logged.length) return cardioKcal();
+  return logged.reduce((sum, w) => sum + H.workoutKcal(w, S.profile.weight_kg), 0);
+}
+
+/** Total minutes of weights logged today (any number of sessions), or null if none logged. */
+function todayGymMinutes() {
+  const gym = (S.day?.workouts ?? []).filter((w) => w.kind === "gym");
+  return gym.length ? gym.reduce((sum, w) => sum + (Number(w.minutes) || 0), 0) : null;
+}
+
+function todayTargets() {
+  return L.targetsForActivity(S.profile.targets, activityToday(), todayCardioKcal(), todayGymMinutes());
+}
+
+// ------------------------------------------------------------------ workouts (manual + Apple Health)
+const WORKOUT_CHOICES = ["gym", "bici", "correr", "funcional", "otro", "suave"];
+
+function workoutsCard() {
+  const ws = S.day?.workouts ?? [];
+  const err = workoutsCard.error; workoutsCard.error = null;
+  const draft = workoutsCard.draft ?? { kind: "gym", minutes: "" }; // kept when there's an error
+  return h("section", { class: "card", "aria-labelledby": "workouts-h" },
+    h("h2", { id: "workouts-h" }, "Entrenamientos de hoy"),
+    ws.length ? h("ul", { class: "history" }, ws.map((w) => h("li", {},
+      h("span", {}, `${H.WORKOUT_LABELS[w.kind] ?? "Entrenamiento"} · ${w.minutes} min${w.source === "apple_health" ? " · Apple Health" : ""}`),
+      h("button", { class: "link", type: "button", "aria-label": `Borrar ${H.WORKOUT_LABELS[w.kind] ?? "entrenamiento"} de ${w.minutes} minutos`, onclick: () => deleteWorkout(w.id) }, "Borrar"))))
+      : h("p", { class: "muted" }, "Si registrás lo que entrenaste, calculamos tus objetivos con la duración real."),
+    h("form", { class: "stack", novalidate: true, onsubmit: addWorkout },
+      h("div", { class: "row" },
+        field("w-kind", "Qué hiciste", h("select", { id: "w-kind" },
+          WORKOUT_CHOICES.map((k) => { const o = h("option", { value: k }, H.WORKOUT_LABELS[k]); o.selected = k === draft.kind; return o; }))),
+        field("w-min", "Minutos", textInput("w-min", draft.minutes, { inputmode: "numeric" }), null, err)),
+      h("button", { type: "submit" }, "Registrar entrenamiento")));
+}
+
+async function addWorkout(ev) {
+  ev.preventDefault();
+  const kind = document.getElementById("w-kind").value;
+  const minutes = L.parseDecimal(document.getElementById("w-min").value);
+  if (!WORKOUT_CHOICES.includes(kind)) return;
+  if (!(minutes >= 5 && minutes <= 300)) {
+    workoutsCard.error = "Escribí los minutos, entre 5 y 300.";
+    workoutsCard.draft = { kind, minutes: document.getElementById("w-min").value };
+    render();
+    return;
+  }
+  workoutsCard.draft = null;
+  const body = dayBody();
+  // A logged workout replaces the Pesas/Cardio guess for today.
+  delete body.gym; delete body.cardio; delete body.gym_day;
+  body.workouts = [...(body.workouts ?? []), { id: newId(), kind, minutes: Math.round(minutes), source: "manual" }];
+  try { await write(() => refs.day(S.today).set(body)); S.day = body; showSuccess("Guardamos tu entrenamiento."); }
+  catch (e) { flash("error", dbError(e)); }
+  render();
+}
+
+async function deleteWorkout(id) {
+  const body = dayBody();
+  body.workouts = (body.workouts ?? []).filter((w) => w.id !== id);
+  try { await write(() => refs.day(S.today).set(body)); S.day = body; }
+  catch (e) { flash("error", dbError(e)); }
+  render();
+}
+
+function bar(label, value, target, unit) {
+  const scale = Math.max(target.max * 1.2, value, 1);
+  const pct = (n) => `${Math.min(100, (n / scale) * 100)}%`;
+  const within = value >= target.min && value <= target.max;
+  const text = `${label}: ${L.fmtNum(Math.round(value))} de ${L.fmtNum(target.min)} a ${L.fmtNum(target.max)} ${unit}`;
+  return h("li", {},
+    h("div", { class: "bar-head", "aria-hidden": "true" }, h("span", {}, label),
+      h("span", {}, `${L.fmtNum(Math.round(value))} / ${L.fmtNum(target.min)}–${L.fmtNum(target.max)} ${unit}`)),
+    h("div", { class: "track", role: "img", "aria-label": text },
+      h("div", { class: "band", style: `left:${pct(target.min)};width:calc(${pct(target.max)} - ${pct(target.min)})` }),
+      h("div", { class: `fill${within ? "" : " off"}`, style: `width:${pct(value)}` })));
+}
+
+function summaryText(items) {
+  const m = L.midpoints(L.totals(items));
+  return `${L.fmtNum(Math.round(m.kcal))} kcal · ${L.fmtNum(Math.round(m.protein))} g proteína · ${L.fmtNum(Math.round(m.carbs))} g carbohidratos · ${L.fmtNum(Math.round(m.fat))} g grasas`;
+}
+
+function viewToday() {
+  const p = S.profile;
+  const act = activityToday();
+  const t = todayTargets();
+  const meals = S.day?.meals ?? [];
+  const eaten = L.midpoints(L.totals(meals.flatMap((m) => m.items)));
+  const meatless = (p.meatless_weekdays ?? []).includes(L.isoWeekday(S.today));
+  const b12 = S.week.flatMap((d) => d.meals ?? []).flatMap((m) => m.items).filter((i) => i.b12).length;
+
+  return h("div", { class: "stack" },
+    h("h1", {}, p.display_name ? `Hola, ${p.display_name}` : "Hola"),
+    backupDue() ? h("div", { class: "alert warn", role: "status" },
+      "Tus datos están guardados solo en este dispositivo. ",
+      h("a", { href: "#ajustes" }, "Hacé una copia de seguridad"),
+      " para no perderlos y para usarlos en otro dispositivo.") : null,
+    h("div", { class: "row" },
+      h("a", { class: "btn primary", href: "#foto" }, S.imagesOk ? "Subí una foto de tu comida" : "Cargar una comida"),
+      h("a", { class: "btn", href: "#ideas" }, "¿Qué como?")),
+    h("section", { class: "stack", "aria-labelledby": "gym-q" },
+      h("p", { id: "gym-q", style: "font-weight:600" }, "¿Qué entrenás hoy?"),
+      h("p", { class: "hint" }, "Tocá lo que hagas hoy. Si no tocás nada, es día de descanso."),
+      h("div", { class: "toggle", role: "group", "aria-labelledby": "gym-q" },
+        h("button", { type: "button", "aria-pressed": String(act.gym), onclick: () => setActivity("gym") }, "Pesas"),
+        h("button", { type: "button", "aria-pressed": String(act.cardio), onclick: () => setActivity("cardio") }, "Cardio"))),
+    workoutsCard(),
+    h("section", { class: "card", "aria-labelledby": "today-h" },
+      h("h2", { id: "today-h" }, `Cómo venís hoy · ${L.activityName(act)}`),
+      h("ul", { class: "bars" },
+        bar("Calorías", eaten.kcal, t.kcal, "kcal"),
+        bar("Proteína", eaten.protein, t.protein, "g"),
+        bar("Carbohidratos", eaten.carbs, t.carbs, "g"),
+        bar("Grasas", eaten.fat, t.fat, "g"),
+        bar("Fibra", eaten.fiber, t.fiber, "g")),
+      h("p", { class: "muted" }, "Usamos el punto medio de cada estimación. Los objetivos son rangos, no límites.")),
+    h("section", { class: "stack", "aria-labelledby": "meals-h" },
+      h("h2", { id: "meals-h" }, "Lo que comiste"),
+      meals.length === 0 ? h("p", { class: "muted" }, "Todavía no cargaste comidas hoy.") :
+        meals.map((meal) => {
+          const name = MEAL_TYPES[meal.type] ?? "Comida";
+          return h("article", { class: "card" },
+            h("div", { class: "meal-head" }, h("h3", {}, name),
+              h("button", { class: "link", type: "button", "aria-label": `Borrar ${name}`, onclick: () => deleteMeal(meal.id) }, "Borrar")),
+            h("ul", { class: "meal-items" }, meal.items.map((i) => h("li", {}, `${i.name} · ${L.portionLabel(i.amount, i.unit)}`))),
+            h("p", { class: "summary" }, summaryText(meal.items)),
+            L.isLowProteinMeal(meal.type, meal.items) ? alertBox("warn",
+              "Esta comida tiene poca proteína (menos de 20 g). " + (meatless
+                ? "Para la próxima, sumá 2 huevos, un pote de yogur griego, queso cottage o ricota, tofu o un puño de legumbres."
+                : "Para la próxima, sumá una palma de pollo, carne o pescado, 2 huevos o un pote de yogur griego.")) : null);
+        })),
+    h("section", { class: "card" },
+      h("p", {}, `Esta semana: ${b12} porciones ricas en B12 (carne, pescado, huevo, lácteos).`),
+      b12 < 2 ? h("p", {}, "Intentá sumar al menos 2 porciones de carne o pescado esta semana (sardinas, atún, carne, pollo). Huevos y lácteos también aportan B12.") : null,
+      h("p", { class: "muted" }, "Tip: empezá por las verduras y la proteína, dejá el almidón para el final, y caminá 10–15 minutos después de comer.")));
+}
+
+/** Today's stored day, complete: never drop workouts, imported data or manual steps on save. */
+function dayBody() {
+  return { date: S.today, meals: [], ...(S.day ?? {}) };
+}
+
+async function setActivity(kind) {
+  const body = dayBody();
+  const act = activityToday();
+  body.gym = act.gym; body.cardio = act.cardio;
+  body[kind] = !body[kind];
+  S.day = body; render();
+  try { await write(() => refs.day(S.today).set(body)); }
+  catch (e) { flash("error", dbError(e)); render(); }
+}
+
+async function deleteMeal(id) {
+  const body = { ...dayBody(), meals: dayBody().meals.filter((m) => m.id !== id) };
+  try { await write(() => refs.day(S.today).set(body)); flash("ok", "Borramos la comida."); }
+  catch (e) { flash("error", dbError(e)); }
+  render();
+}
+
+// ------------------------------------------------------------------ meal: photo → estimate → review
+function viewMeal() {
+  if (S.draft) return viewReview();
+  const wrap = h("div", { class: "stack" }, h("h1", {}, "Nueva comida"));
+  if (S.photoError) { wrap.append(alertBox("error", S.photoError)); S.photoError = null; }
+  if (!S.sample || !S.imagesOk) {
+    wrap.append(alertBox("info", "Desde acá no se pueden mandar fotos a Claude. Cargá la comida a mano."));
+  } else {
+    // Two inputs: "capture" makes iPhone open the camera directly but hides the photo library,
+    // so the gallery button has no capture attribute.
+    const camera = h("input", { type: "file", accept: "image/*", capture: "environment", id: "photo-camera",
+      "aria-describedby": "photo-hint", onchange: (e) => pickPhoto(e.target.files?.[0]) });
+    const gallery = h("input", { type: "file", accept: "image/*", id: "photo",
+      "aria-describedby": "photo-hint", onchange: (e) => pickPhoto(e.target.files?.[0]) });
+    appendAll(wrap, 
+      S.photo ? h("img", { class: "preview", src: S.photo.url, alt: "Vista previa de tu foto" }) : null,
+      h("div", { class: "photo-row" },
+        h("label", { class: "photo-pick", for: "photo-camera" }, S.photo ? "Sacar otra foto" : "Sacar foto", camera),
+        h("label", { class: "photo-pick", for: "photo" }, S.photo ? "Elegir otra de la galería" : "Elegir de la galería", gallery)),
+      h("p", { class: "hint", id: "photo-hint" }, "La foto se manda a Claude con tu cuenta para estimar la comida. Nutri no la guarda."),
+      field("note", "Nota (opcional)", h("textarea", { id: "note", rows: 2, maxlength: 300, "aria-describedby": "note-hint" }, S.photo?.note ?? ""),
+        "Ej: tiene aceite, media porción, era la mitad del plato"),
+      S.busy
+        ? h("div", { class: "stack" }, alertBox("info", S.busy.label), h("button", { type: "button", onclick: () => S.busy?.abort() }, "Cancelar"))
+        : h("button", { class: "primary", type: "button", disabled: !S.photo, onclick: analyze }, "Analizar foto"));
+  }
+  wrap.append(h("button", { type: "button", onclick: () => startDraft(null) }, "Cargar a mano"));
+  return wrap;
+}
+
+function pickPhoto(file) {
+  if (!file) return;
+  if (S.photo?.url) URL.revokeObjectURL(S.photo.url);
+  const note = document.getElementById("note")?.value ?? "";
+  S.photo = { file, url: URL.createObjectURL(file), note };
+  render();
+}
+
+async function analyze() {
+  const note = document.getElementById("note")?.value ?? "";
+  S.photo.note = note;
+  const ctl = new AbortController();
+  S.busy = { label: "Analizando tu comida… puede tardar hasta un minuto.", abort: () => ctl.abort() };
+  render();
+  try {
+    const raw = await S.sample.json(L.estimatePrompt(note), { images: S.photo.file, signal: ctl.signal });
+    const parsed = L.parseEstimate(raw);
+    if (!parsed.ok) throw { code: "invalid_json" };
+    if (!parsed.estimate.is_food) {
+      S.photoError = parsed.estimate.message || "No encontré comida en esta foto. Probá con otra o cargala a mano.";
+      startDraft(null, note);
+      return;
+    }
+    startDraft(parsed.estimate, note);
+  } catch (e) {
+    if (!e?.code) console.error(e);
+    if (e?.code !== "cancelled") S.photoError = sampleError(e?.code);
+    render();
+  } finally {
+    S.busy = null;
+  }
+}
+
+function startDraft(estimate, note = "", idea = null) {
+  const items = idea ? I.ideaItems(idea) : estimate ? estimate.items : [L.emptyItem()];
+  S.draft = {
+    id: newId(),
+    type: L.mealTypeForHour(L.localHour(new Date(), tz())),
+    note,
+    estimate,
+    idea: idea ? { id: idea.id, name: idea.name } : null,
+    items: items.map((i) => ({ ...i, amountText: L.fmtNum(i.amount) })),
+    error: null,
+  };
+  location.hash = "#foto";
+  render();
+}
+
+function viewReview() {
+  const d = S.draft;
+  const est = d.estimate;
+  const wrap = h("div", { class: "stack" },
+    h("h1", {}, est ? "Revisá y corregí" : d.idea ? d.idea.name : "Cargá la comida a mano"),
+    h("p", { class: "muted" }, est ? "Son estimaciones. Cambiá lo que no coincida y después guardá."
+      : d.idea ? "Ajustá las cantidades a lo que vas a comer y guardá." : "Escribí cada alimento con su cantidad y valores aproximados."));
+  if (S.photoError) { wrap.append(alertBox("error", S.photoError)); S.photoError = null; }
+  if (S.photo && est) wrap.append(h("img", { class: "preview", src: S.photo.url, alt: "" }));
+  if (est) {
+    wrap.append(h("section", { class: "alert info" },
+      h("p", { style: "font-weight:600" }, est.message),
+      h("p", {}, `Confianza: ${est.confidence}`),
+      est.questions.length ? h("div", {}, h("p", {}, "Para afinar la estimación:"), h("ul", {}, est.questions.map((q) => h("li", {}, q)))) : null));
+  }
+  wrap.append(field("meal-type", "¿Qué comida es?",
+    h("select", { id: "meal-type", onchange: (e) => { d.type = e.target.value; } },
+      Object.entries(MEAL_TYPES).map(([v, label]) => { const o = h("option", { value: v }, label); o.selected = v === d.type; return o; }))));
+
+  const list = h("div", { class: "stack" });
+  d.items.forEach((item, idx) => list.append(itemEditor(item, idx)));
+  appendAll(wrap, list,
+    h("button", { type: "button", onclick: () => { d.items.push({ ...L.emptyItem(), amountText: "1" }); render(); } }, "+ Agregar alimento"),
+    h("p", { class: "alert info", "aria-live": "polite", id: "meal-total" }, `Total de esta comida: ${summaryText(d.items)}`),
+    d.error ? alertBox("error", d.error) : null,
+    h("div", { class: "toggle" },
+      h("button", { type: "button", onclick: discardDraft }, "Descartar"),
+      h("button", { class: "primary", type: "button", onclick: saveDraft }, "Guardar comida")));
+  return wrap;
+}
+
+const midText = (r) => L.fmtNum(Math.round(((r.low + r.high) / 2) * 10) / 10);
+
+function itemEditor(item, idx) {
+  const d = S.draft;
+  const id = `it${idx}`;
+  const $ = (suffix) => document.getElementById(`${id}-${suffix}`);
+  const refresh = () => {
+    $("sum").textContent = summaryText([item]);
+    document.getElementById("meal-total").textContent = `Total de esta comida: ${summaryText(d.items)}`;
+  };
+  const showValues = () => {
+    for (const m of L.MACROS) { const el = $(m); if (el) el.value = midText(item[m]); }
+    const b12 = $("b12"); if (b12) b12.checked = item.b12;
+    refresh();
+  };
+
+  /** Asks Claude for the values of a food typed by hand ("½ banana"). Fields stay editable. */
+  async function infer() {
+    if (!S.sample || !item.name.trim() || item.inferring) return;
+    item.inferring = true;
+    const status = $("status"); const btn = $("infer");
+    status.textContent = "Calculando los valores con Claude…"; status.className = "hint";
+    if (btn) btn.disabled = true;
+    try {
+      const amount = item.amount > 0 ? item.amount : 1;
+      const raw = await S.sample.json(L.itemPrompt(item.name, amount, item.unit), { modelTier: "quick" });
+      if (!d.items.includes(item)) return; // removed meanwhile
+      const r = L.parseItemEstimate(raw);
+      if (!r.ok) {
+        status.textContent = r.reason === "not_food"
+          ? "No reconocimos ese alimento. Revisá el nombre o completá los valores a mano."
+          : "No pudimos calcular los valores. Probá de nuevo o completalos a mano.";
+        status.className = "err";
+        return;
+      }
+      // Never overwrite a value the person typed while Claude was answering.
+      for (const m of L.MACROS) if (!item.typed?.[m]) item[m] = r.values[m];
+      if (!item.typed?.b12) item.b12 = r.values.b12;
+      Object.assign(item, { inferred: true, edited: true });
+      showValues();
+      status.textContent = "Valores estimados por Claude. Podés cambiarlos.";
+      status.className = "hint";
+      const det = $("details"); if (det) det.open = true;
+    } catch (e) {
+      status.textContent = sampleError(e?.code); status.className = "err";
+    } finally {
+      item.inferring = false;
+      if (btn) { btn.disabled = false; btn.textContent = "Recalcular con Claude"; }
+    }
+  }
+
+  const unitSelect = h("select", { id: `${id}-unit`, onchange: (e) => { item.unit = e.target.value; item.edited = true; } },
+    Object.entries(L.UNITS).map(([v, [, , label]]) => { const o = h("option", { value: v }, label); o.selected = v === item.unit; return o; }));
+  const macroInputs = L.MACROS.map((m) => field(`${id}-${m}`, MACRO_LABEL[m],
+    textInput(`${id}-${m}`, midText(item[m]), {
+      inputmode: "decimal",
+      onchange: (e) => {
+        const n = L.parseDecimal(e.target.value);
+        if (n === null || n < 0) return;
+        Object.assign(item, L.setSingleValue(item, m, n));
+        item.typed = { ...item.typed, [m]: true };
+        refresh();
+      },
+    })));
+  const handTyped = item.aiIndex === null || item.aiIndex === undefined;
+  return h("div", { class: "item-card" },
+    field(`${id}-name`, `Alimento ${idx + 1}`, textInput(`${id}-name`, item.name, { maxlength: 120,
+      "aria-describedby": `${id}-status`,
+      oninput: (e) => {
+        item.name = e.target.value; item.edited = true;
+        $("del")?.setAttribute("aria-label", `Borrar ${item.name.trim() || `alimento ${idx + 1}`}`);
+      },
+      // When a hand-typed food still has no values, fill them in as soon as the name is done.
+      onchange: () => { if (handTyped && !L.hasValues(item)) infer(); } })),
+    h("div", { class: "amount-row" },
+      field(`${id}-amount`, "Cantidad", textInput(`${id}-amount`, item.amountText, { inputmode: "decimal",
+        "aria-describedby": `${id}-amount-hint`,
+        oninput: (e) => {
+          item.amountText = e.target.value;
+          const n = L.parseAmount(e.target.value);
+          if (n && n > 0 && n <= 2000) {
+            // Values belong to the last valid amount, so scale from there.
+            Object.assign(item, L.hasValues(item) ? L.rescaleItem(item, n) : { amount: n }, { edited: true, amountValid: true });
+            showValues();
+          } else item.amountValid = false;
+        } }), "Ej: 1, 1/2, 1½"),
+      field(`${id}-unit`, "Medida", unitSelect)),
+    h("p", { class: "summary", id: `${id}-sum` }, summaryText([item])),
+    h("p", { class: "hint", id: `${id}-status`, role: "status" },
+      handTyped && S.sample && !L.hasValues(item) ? "Escribí el alimento y Claude completa los valores." : ""),
+    S.sample ? h("button", { type: "button", id: `${id}-infer`, onclick: infer },
+      L.hasValues(item) ? "Recalcular con Claude" : "Calcular valores con Claude") : null,
+    // Items typed by hand open their values; AI items keep them folded.
+    h("details", { id: `${id}-details`, open: handTyped || undefined },
+      h("summary", {}, "Editar valores"),
+      h("div", { class: "macro-grid" }, macroInputs),
+      h("label", { class: "choice", style: "margin-top:10px" },
+        h("input", { type: "checkbox", id: `${id}-b12`, checked: item.b12, onchange: (e) => { item.b12 = e.target.checked; item.typed = { ...item.typed, b12: true }; } }),
+        "Es carne, pescado, huevo o lácteo")),
+    h("button", { class: "link", type: "button", style: "align-self:flex-start", id: `${id}-del`,
+      "aria-label": `Borrar ${item.name || `alimento ${idx + 1}`}`,
+      onclick: () => { d.items.splice(idx, 1); render(); } }, "Borrar"));
+}
+
+function discardDraft() {
+  S.draft = null;
+  if (S.photo?.url) URL.revokeObjectURL(S.photo.url);
+  S.photo = null;
+  location.hash = "#hoy";
+  render();
+}
+
+async function saveDraft() {
+  const d = S.draft;
+  const err = L.validateMeal(d);
+  if (err) {
+    const n = err.index + 1;
+    d.error = {
+      noItems: "Agregá al menos un alimento.",
+      name: `Alimento ${n}: escribí qué comiste.`,
+      amount: `Alimento ${n}: la cantidad tiene que ser un número mayor a 0. Ej: 1, 1/2, 1½.`,
+      value: `Alimento ${n}: revisá ${(MACRO_LABEL[err.field] ?? "los valores").toLowerCase()}, tiene que ser 0 o más.`,
+    }[err.code];
+    render();
+    if (err.field) {
+      const el = document.getElementById(`it${err.index}-${err.field}`);
+      el?.closest("details")?.setAttribute("open", "");
+      el?.focus();
+    }
+    return;
+  }
+  const meal = {
+    id: d.id, type: d.type, time: new Date().toISOString(), note: d.note.slice(0, 300),
+    items: d.items.map(({ amountText, amountValid, edited, inferring, typed, ...i }) => ({ ...i, source: edited ? "user" : i.source })),
+    // The AI's original answer, kept apart from the corrections (accuracy dataset).
+    ai_estimate: d.estimate ?? null,
+    idea_id: d.idea?.id ?? null,
+  };
+  const body = { ...dayBody(), meals: [...dayBody().meals, meal] };
+  try {
+    await write(() => refs.day(S.today).set(body));
+    S.day = body;
+    S.draft = null;
+    if (S.photo?.url) URL.revokeObjectURL(S.photo.url);
+    S.photo = null;
+    showSuccess("Guardamos tu comida.");
+    location.hash = "#hoy";
+  } catch (e) { d.error = dbError(e); }
+  render();
+}
+
+// ------------------------------------------------------------------ ideas ("¿Qué como?")
+function ideasContext() {
+  const p = S.profile;
+  const act = activityToday();
+  const t = todayTargets();
+  const eaten = L.midpoints(L.totals((S.day?.meals ?? []).flatMap((m) => m.items)));
+  const mid = (r) => (r.min + r.max) / 2;
+  const b12 = S.week.flatMap((d) => d.meals ?? []).flatMap((m) => m.items).filter((i) => i.b12).length;
+  return {
+    slot: L.mealTypeForHour(L.localHour(new Date(), tz())),
+    remaining: { kcal: mid(t.kcal) - eaten.kcal, protein: mid(t.protein) - eaten.protein, carbs: mid(t.carbs) - eaten.carbs },
+    gymDay: act.gym || act.cardio,
+    meatless: (p.meatless_weekdays ?? []).includes(L.isoWeekday(S.today)),
+    b12Low: b12 < 2,
+    disliked: p.disliked_foods ?? [],
+    liked: p.liked_foods ?? [],
+    hidden: p.hidden_ideas ?? [],
+    favorites: p.favorite_ideas ?? [],
+  };
+}
+
+async function suggestIdeas() {
+  const ctx = ideasContext();
+  // "Otras ideas" leaves out the ones on screen, unless that leaves too few.
+  const shown = S.ideas?.picks?.map((p) => p.idea.id) ?? [];
+  let candidates = I.rankIdeas({ ...ctx, hidden: [...ctx.hidden, ...shown] }).slice(0, 8);
+  if (candidates.length < 3) candidates = I.rankIdeas(ctx).slice(0, 8);
+  if (!candidates.length) { S.ideas = { picks: [], ctx }; render(); return; }
+  S.ideas = { loading: true, ctx };
+  render();
+  let raw = null;
+  if (S.sample) {
+    try { raw = await S.sample.json(I.ideasPrompt(ctx, candidates), { modelTier: "quick", cache: false }); }
+    catch (e) { if (!e?.code) console.error(e); S.ideas.note = e?.code === "not_granted" ? null : "Elegimos las ideas sin Claude esta vez."; }
+  }
+  S.ideas = { picks: I.mergePicks(raw, candidates, ctx), ctx, note: S.ideas.note };
+  render();
+}
+
+async function saveIdeaPrefs(patch, message) {
+  const doc = { ...S.profile, ...patch, updated_at: new Date().toISOString() };
+  try { await write(() => refs.profile().set(doc)); S.profile = doc; if (message) flash("ok", message); }
+  catch (e) { flash("error", dbError(e)); }
+  render();
+}
+
+function toggleFavorite(id) {
+  const favs = S.profile.favorite_ideas ?? [];
+  const on = favs.includes(id);
+  saveIdeaPrefs({ favorite_ideas: on ? favs.filter((x) => x !== id) : [...favs, id] }, on ? "La sacamos de tus favoritas." : "La guardamos en tus favoritas.");
+}
+
+function hideIdea(id) {
+  if (S.ideas?.picks) S.ideas.picks = S.ideas.picks.filter((p) => p.idea.id !== id);
+  saveIdeaPrefs({ hidden_ideas: [...new Set([...(S.profile.hidden_ideas ?? []), id])] }, "Listo, no te la mostramos más.");
+}
+
+function ideaCard(entry, { why = null, tip = "" } = {}) {
+  const { idea } = entry;
+  const t = entry.totals ?? I.ideaTotals(idea);
+  const fav = (S.profile.favorite_ideas ?? []).includes(idea.id);
+  return h("article", { class: "card" },
+    h("h3", {}, idea.name),
+    why ? h("p", {}, why) : null,
+    tip ? h("p", { class: "muted" }, `Tip: ${tip}`) : null,
+    h("ul", { class: "meal-items" }, idea.parts.map(([k, amount]) => {
+      const ing = I.INGREDIENTS[k];
+      return h("li", {}, `${ing.name} · ${L.portionLabel(amount, ing.unit)}`);
+    })),
+    h("p", { class: "summary" }, `≈ ${L.fmtNum(t.kcal)} kcal · ${L.fmtNum(t.protein)} g proteína · ${L.fmtNum(t.carbs)} g carbohidratos · ${L.fmtNum(t.fat)} g grasas · ${idea.prep <= 2 ? "sin cocinar" : `${idea.prep} min`}`),
+    h("div", { class: "row" },
+      h("button", { class: "primary", type: "button", onclick: () => startDraft(null, "", idea) }, "Lo como"),
+      h("button", { type: "button", "aria-pressed": String(fav), onclick: () => toggleFavorite(idea.id) }, fav ? "★ Favorita" : "☆ Favorita")),
+    h("button", { class: "link", type: "button", style: "align-self:flex-start", onclick: () => hideIdea(idea.id) }, "No me la muestres más"));
+}
+
+function viewIdeas() {
+  const ctx = ideasContext();
+  const slotName = { desayuno: "el desayuno", almuerzo: "el almuerzo", merienda: "la merienda", cena: "la cena" }[ctx.slot];
+  const favIdeas = (S.profile.favorite_ideas ?? []).map((id) => I.IDEAS.find((i) => i.id === id)).filter(Boolean);
+  const st = S.ideas;
+  return h("div", { class: "stack" },
+    h("h1", {}, "¿Qué como?"),
+    h("p", {}, `Ideas sin cocinar o de menos de 5 minutos para ${slotName}. Te faltan unos ${L.fmtNum(Math.max(0, Math.round(ctx.remaining.protein)))} g de proteína y ${L.fmtNum(Math.max(0, Math.round(ctx.remaining.kcal)))} kcal hoy${ctx.gymDay ? ", y hoy entrenás" : ""}.`),
+    ctx.meatless ? alertBox("info", "Hoy es un día sin carne: te mostramos opciones con huevo, lácteos, legumbres o tofu.") : null,
+    st?.loading
+      ? alertBox("info", "Buscando ideas para vos…")
+      : h("button", { class: "primary", type: "button", onclick: suggestIdeas }, st?.picks ? "Otras ideas" : "Sugerime 3 ideas"),
+    st?.note ? h("p", { class: "muted" }, st.note) : null,
+    st?.picks && !st.picks.length ? alertBox("info", "No encontramos ideas con tus preferencias. Mostrá de nuevo las ideas ocultas desde Ajustes.") : null,
+    st?.picks ? h("section", { class: "stack", "aria-label": "Ideas sugeridas" }, st.picks.map((p) => ideaCard(p, p))) : null,
+    favIdeas.length ? h("section", { class: "stack" }, h("h2", {}, "Tus favoritas"), favIdeas.map((idea) => ideaCard({ idea }))) : null);
+}
+
+// ------------------------------------------------------------------ progress
+async function saveMeasurement(date, weight, waist) {
+  const entries = [...(S.measurements.entries ?? [])].filter((e) => e.source === "apple_health" ||
+    !(e.date === date && ((weight !== null && e.kind === "weight") || (waist !== null && e.kind === "waist"))));
+  if (weight !== null) entries.push({ date, kind: "weight", value: weight });
+  if (waist !== null) entries.push({ date, kind: "waist", value: waist });
+  entries.sort((a, b) => b.date.localeCompare(a.date));
+  const body = { entries: entries.slice(0, 2000) };
+  await write(() => refs.measurements().set(body));
+  S.measurements = body;
+}
+
+/** One value per date and kind; what the person typed wins over Apple Health. */
+function effectiveMeasurements(entries) {
+  const byKey = new Map();
+  for (const e of entries) {
+    const k = `${e.date}|${e.kind}`;
+    const prev = byKey.get(k);
+    if (!prev || (prev.source === "apple_health" && e.source !== "apple_health")) byKey.set(k, e);
+  }
+  return [...byKey.values()];
+}
+
+function lastWeekSummary() {
+  const from = L.addDays(S.today, -7);
+  const days = (S.recent ?? []).filter((d) => d.date >= from && d.date < S.today);
+  const avg = (v) => (v.length ? v.reduce((a, b) => a + b, 0) / v.length : null);
+  const steps = avg(days.map(H.daySteps).filter((v) => v !== null));
+  const sleep = avg(days.map((d) => d.health?.sleep_min).filter((v) => v > 0));
+  const hr = avg(days.map((d) => d.health?.resting_hr).filter((v) => v > 0));
+  const workouts = days.flatMap((d) => d.workouts ?? []).filter((w) => w.kind !== "caminata").length;
+  const rows = [
+    steps !== null ? `Pasos por día: ${L.fmtNum(Math.round(steps))}` : null,
+    `Entrenamientos: ${workouts}`,
+    sleep !== null ? `Sueño por noche: ${L.fmtNum(Math.round(sleep / 6) / 10)} h` : null,
+    hr !== null ? `Pulso en reposo: ${Math.round(hr)} por minuto` : null,
+  ].filter(Boolean);
+  return h("section", { class: "card" }, h("h2", {}, "Tus últimos 7 días"), h("ul", {}, rows.map((r) => h("li", {}, r))));
+}
+
+function viewProgress() {
+  const entries = effectiveMeasurements(S.measurements.entries ?? []).sort((a, b) => b.date.localeCompare(a.date));
+  const pick = (k) => entries.filter((e) => e.kind === k).map((e) => ({ date: e.date, value: e.value }));
+  const a = L.suggestAdjustment(pick("weight"), pick("waist"), S.today);
+  const text = {
+    not_enough_data: "Necesitamos tu peso de esta semana y de hace unas 4 semanas para darte una sugerencia.",
+    keep: "Venís bien: tu peso está estable. Seguí igual.",
+    add_half_starch: `Bajaste ${L.fmtNum(Math.abs(a.weightChangeKg ?? 0))} kg en 4 semanas. Para no perder músculo, sumá media porción de almidón (medio puño de arroz, papa o fideos) por día.`,
+    remove_half_starch_dinner: "Tu peso y tu cintura subieron. Probá con media porción menos de almidón en la cena.",
+    measure_waist: `Tu peso subió ${L.fmtNum(a.weightChangeKg ?? 0)} kg. Medite la cintura: si no subió, probablemente sea músculo o líquido y está bien.`,
+  }[a.kind];
+  const errors = viewProgress.errors ?? {};
+  viewProgress.errors = null;
+  const dateFmt = (d) => new Intl.DateTimeFormat("es-AR", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" }).format(new Date(`${d}T00:00:00Z`));
+
+  return h("div", { class: "stack" },
+    h("h1", {}, "Progreso"),
+    h("p", {}, "Tu progreso se mide por la cintura y cómo te sentís, no solo por la balanza. Medite la cintura una vez por mes, a la altura del ombligo, en ayunas."),
+    h("section", { class: "alert ok" }, h("h2", { style: "font-size:1.05rem;margin-bottom:4px" }, "Sugerencia del mes"), h("p", {}, text)),
+    lastWeekSummary(),
+    h("form", { class: "card", novalidate: true, onsubmit: onMeasurement },
+      h("h2", {}, "Registrar medida"),
+      errors.form ? alertBox("error", errors.form) : null,
+      field("m-date", "Fecha", h("input", { type: "date", id: "m-date", max: S.today, value: S.today }), null, errors.date),
+      h("div", { class: "row" },
+        field("m-weight", "Peso (kg)", textInput("m-weight", "", { inputmode: "decimal" }), null, errors.weight),
+        field("m-waist", "Cintura (cm)", textInput("m-waist", "", { inputmode: "decimal" }), null, errors.waist),
+        field("m-steps", "Pasos del día", textInput("m-steps", "", { inputmode: "numeric" }), null, errors.steps)),
+      h("button", { class: "primary", type: "submit" }, "Guardar medida")),
+    h("section", { class: "stack" },
+      h("h2", {}, "Historial"),
+      entries.length === 0 ? h("p", { class: "muted" }, "Todavía no registraste medidas.") :
+        h("ul", { class: "history" }, entries.slice(0, 60).map((e) => h("li", {},
+          h("span", {}, `${dateFmt(e.date)} · ${e.kind === "weight" ? "peso" : "cintura"} `, h("strong", {}, `${L.fmtNum(e.value)} ${e.kind === "weight" ? "kg" : "cm"}`), e.source === "apple_health" ? " · Apple Health" : ""),
+          h("button", { class: "link", type: "button", "aria-label": `Borrar medida del ${dateFmt(e.date)}`,
+            onclick: () => deleteMeasurement(e) }, "Borrar"))))));
+}
+
+async function onMeasurement(ev) {
+  ev.preventDefault();
+  const date = document.getElementById("m-date").value;
+  const wRaw = document.getElementById("m-weight").value;
+  const cRaw = document.getElementById("m-waist").value;
+  const sRaw = document.getElementById("m-steps").value;
+  const weight = wRaw.trim() ? L.parseDecimal(wRaw) : null;
+  const waist = cRaw.trim() ? L.parseDecimal(cRaw) : null;
+  const steps = sRaw.trim() ? L.parseDecimal(sRaw.replaceAll(".", "")) : null;
+  const errors = {};
+  if (sRaw.trim() && !(steps >= 0 && steps <= 100000)) errors.steps = "Escribí los pasos, entre 0 y 100.000.";
+  if (!L.isIsoDate(date) || date > S.today) errors.date = "La fecha no puede ser en el futuro.";
+  if (wRaw.trim() && !(weight >= 30 && weight <= 300)) errors.weight = "Escribí un peso entre 30 y 300 kg.";
+  if (cRaw.trim() && !(waist >= 40 && waist <= 200)) errors.waist = "Escribí una cintura entre 40 y 200 cm.";
+  if (!wRaw.trim() && !cRaw.trim() && !sRaw.trim()) errors.form = "Completá el peso, la cintura o los pasos.";
+  if (Object.keys(errors).length) { viewProgress.errors = errors; render(); return; }
+  try {
+    if (weight !== null || waist !== null) await saveMeasurement(date, weight, waist);
+    if (steps !== null) {
+      const snap = await refs.day(date).get();
+      const stored = snap.exists ? snap.data() : { date, meals: [] };
+      await write(() => refs.day(date).set({ ...stored, date, steps_manual: Math.round(steps) }));
+    }
+    if (weight !== null && date === S.today) await write(() => refs.profile().set({ ...S.profile, weight_kg: weight }));
+    showSuccess("Guardamos tu medida.");
+  } catch (e) { flash("error", dbError(e)); }
+  render();
+}
+
+async function deleteMeasurement(entry) {
+  const body = { entries: (S.measurements.entries ?? []).filter((e) => e !== entry) };
+  try { await write(() => refs.measurements().set(body)); S.measurements = body; }
+  catch (e) { flash("error", dbError(e)); }
+  render();
+}
+
+// ------------------------------------------------------------------ targets
+const TARGET_FIELDS = [
+  ["kcalRest", "Calorías · día de descanso", "kcal", "Calorías de mantenimiento: ni déficit ni superávit, para no subir de peso. Es una estimación (±5 %); la ajustamos con tu peso y cintura."],
+  ["carbsRest", "Carbohidratos · día de descanso", "g", "No es una dieta baja en carbohidratos: los días de gimnasio suben para darte energía, sin pasarte de calorías."],
+  ["kcalGym", "Calorías · día de gimnasio", "kcal", null],
+  ["carbsGym", "Carbohidratos · día de gimnasio", "g", null],
+  ["protein", "Proteína (todos los días)", "g", "1,6 a 2,0 g por kilo de peso por día, lo que muestra la evidencia para ganar músculo."],
+  ["fat", "Grasas", "g", "Entre el 25 % y el 35 % de las calorías."],
+  ["fiber", "Fibra", "g", null],
+  ["proteinPerMeal", "Proteína por comida", "g", "4 comidas de 25 a 35 g."],
+];
+
+/** "¿Cómo se calcula?": every step with this person's own numbers. */
+function howItWorks() {
+  const p = S.profile;
+  const e = L.explainTargets(p);
+  if (!e) return null;
+  const n = (v) => L.fmtNum(v);
+  const r = (x) => `${n(x.min)} a ${n(x.max)}`;
+  const d = e.defaults;
+  const sexTerm = e.sex === "male" ? "+ 5" : "− 161";
+  const stepsText = { lt5k: "menos de 5.000 pasos", "5k_8k": "entre 5.000 y 8.000 pasos", "8k_12k": "entre 8.000 y 12.000 pasos", gt12k: "más de 12.000 pasos" }[e.stepsBand];
+  const cardioTypes = (p.cardio_types ?? []).map((t) => L.CARDIO_LABELS[t].toLowerCase()).join(", ") || "cardio";
+  const step = (title, ...body) => h("section", { class: "stack", style: "gap:6px" }, h("h3", {}, title), ...body);
+  return h("details", { class: "card", id: "how" },
+    h("summary", {}, "¿Cómo se calcula?"),
+    h("div", { class: "stack" },
+      h("p", {}, "Tus objetivos salen de tu cuerpo, de cuánto te movés y de tu entrenamiento. Son estimaciones basadas en estudios científicos, no reglas exactas."),
+      p.targets_source === "user" ? alertBox("info", "Editaste tus objetivos a mano. Abajo están los valores que recomienda Nutri, como referencia.") : null,
+      step("1. Lo que gastás en reposo",
+        h("p", {}, "Usamos la fórmula de Mifflin-St Jeor, con tu peso, altura, edad y sexo:"),
+        h("p", { class: "summary" }, `10 × ${n(e.weightKg)} + 6,25 × ${n(e.heightCm)} − 5 × ${e.ageYears} ${sexTerm} ≈ ${n(e.bmr)} kcal`),
+        h("p", { class: "muted" }, "Es lo que gastarías en un día sin moverte.")),
+      step("2. Tu movimiento de todos los días",
+        h("p", {}, `Caminás ${stepsText} por día, así que multiplicamos por ${n(e.pal)}: unas ${n(e.restKcal)} kcal en un día de descanso.`),
+        h("p", { class: "muted" }, `Lo mostramos como rango (${r(d.kcalRest)} kcal) porque estas fórmulas tienen un margen de error de alrededor del 10 %.`)),
+      step("3. Tu entrenamiento",
+        h("p", {}, `Los días de pesas sumamos unas ${n(e.gymKcal)} kcal (una hora de pesas).`),
+        e.cardioKcal ? h("p", {}, `Los días de cardio sumamos unas ${n(e.cardioKcal)} kcal (${cardioTypes}, ${p.cardio_minutes ?? 45} minutos).`) : null,
+        h("p", {}, "Si registrás tus entrenamientos del día (en Hoy o desde Apple Health), usamos los minutos reales de cada uno y sumamos todos, aunque hagas varios."),
+        h("p", {}, "Todo lo extra va a carbohidratos, que son la energía para entrenar y recuperarte. Así comés más los días que gastás más, y en la semana no subís de peso."),
+        h("p", { class: "muted" }, "Calculamos cuánto suma cada actividad según su intensidad: pesas 5, bici 7, funcional 8 y correr 8,3 veces lo que gastás en reposo.")),
+      step("4. Cómo se reparte",
+        h("ul", {},
+          h("li", {}, `Proteína: 1,6 a 2,0 g por kilo de peso, igual todos los días → ${r(d.protein)} g. Es lo que muestran los estudios para ganar músculo.`),
+          h("li", {}, "Por comida: 25 a 35 g de proteína, repartidos en 4 comidas."),
+          h("li", {}, `Grasas: entre el 25 % y el 35 % de las calorías → ${r(d.fat)} g.`),
+          h("li", {}, `Carbohidratos: lo que queda de las calorías → ${r(d.carbsRest)} g en descanso y ${r(d.carbsGym)} g con pesas. No es una dieta baja en carbohidratos.`),
+          h("li", {}, "Fibra: 25 a 35 g por día."))),
+      step("5. Tu comida",
+        h("p", {}, "Cada comida se guarda con rangos, porque una foto no es una balanza. En Hoy comparamos el punto medio de lo que comiste con los objetivos del día, según lo que entrenaste. Si una comida principal tiene menos de 20 g de proteína, te avisamos.")),
+      step("6. Lo que corrige los errores: peso y cintura",
+        h("p", {}, "En Progreso comparamos tu peso promedio de esta semana con el de hace 4 semanas:"),
+        h("ul", {},
+          h("li", {}, "Si bajaste más de 1 kg: sumá media porción de almidón por día, para no perder músculo."),
+          h("li", {}, "Si subieron el peso y la cintura: media porción menos de almidón en la cena."),
+          h("li", {}, "Si sube el peso pero no la cintura: probablemente es músculo o líquido, y está bien."))),
+      step("Lo que todavía no tenemos en cuenta",
+        h("ul", {},
+          h("li", {}, "Tus pasos reales de cada día: usamos el rango que elegiste. Con tus pasos cargados o importados de Apple Health te sugerimos actualizarlo."),
+          h("li", {}, "La duración real de cada entrenamiento, salvo que lo registres en Hoy o lo importes de Apple Health: ahí usamos la real."),
+          h("li", {}, "Pilates y yoga cuentan como descanso, porque gastan poco."))),
+      step("Fuentes",
+        h("ul", { class: "muted" },
+          h("li", {}, "Mifflin y otros (1990); Frankenfield y otros (2005), Academia de Nutrición de EE.UU."),
+          h("li", {}, "Institute of Medicine (2005), niveles de actividad física."),
+          h("li", {}, "Ainsworth y otros (2011), Compendio de Actividad Física."),
+          h("li", {}, "Morton y otros (2018); Jäger y otros (2017, ISSN); Schoenfeld y Aragon (2018), proteína."))),
+      h("p", { class: "muted" }, "Nutri da estimaciones orientativas. No reemplaza el consejo de un médico o nutricionista.")));
+}
+
+function viewTargets() {
+  const t = S.profile.targets;
+  const errors = viewTargets.errors ?? {};
+  viewTargets.errors = null;
+  const high = L.proteinAboveEvidence(t.protein.max, S.profile.weight_kg);
+  return h("div", { class: "stack" },
+    h("h1", {}, "Tus objetivos diarios"),
+    h("p", {}, "Son rangos, no límites. Apuntá a quedar dentro del rango la mayoría de los días."),
+    (S.profile.cardio_weekdays ?? []).length ? h("p", { class: "muted" }, `Los días de cardio sumamos unas ${L.fmtNum(Math.round(cardioKcal() / 10) * 10)} kcal, todas en carbohidratos (${(S.profile.cardio_types ?? []).map((t) => L.CARDIO_LABELS[t]).join(", ") || "cardio"}, ${S.profile.cardio_minutes ?? 45} min). La proteína y las grasas no cambian.`) : null,
+    h("p", { class: "muted" }, S.profile.targets_source === "user" ? "Editados por vos" : "Recomendados por Nutri"),
+    habitsCard(),
+    howItWorks(),
+    h("form", { class: "stack", novalidate: true, onsubmit: saveTargets },
+      TARGET_FIELDS.map(([key, label, unit, explain]) => h("fieldset", { class: "card" },
+        h("legend", {}, `${label} (${unit})`),
+        explain ? h("p", { class: "hint" }, explain) : null,
+        h("div", { class: "row" },
+          field(`${key}-min`, "mínimo", textInput(`${key}-min`, t[key].min, { inputmode: "numeric" })),
+          field(`${key}-max`, "máximo", textInput(`${key}-max`, t[key].max, { inputmode: "numeric" }))),
+        errors[key] ? h("p", { class: "err" }, errors[key]) : null,
+        key === "protein" && high ? alertBox("info", "Más de 2,2 g por kilo no mostró beneficios extra en los estudios. No es peligroso, pero no hace falta.") : null)),
+      h("button", { class: "primary", type: "submit" }, "Guardar")),
+    S.profile.targets_source === "user" ? h("button", { type: "button", onclick: resetTargets }, "Volver a los valores recomendados") : null);
+}
+
+async function saveTargets(ev) {
+  ev.preventDefault();
+  const next = {}; const errors = {};
+  for (const [key] of TARGET_FIELDS) {
+    const min = L.parseDecimal(document.getElementById(`${key}-min`).value);
+    const max = L.parseDecimal(document.getElementById(`${key}-max`).value);
+    if (min === null || max === null || min < 0 || max > 10000) errors[key] = "Escribí un número válido.";
+    else if (min > max) errors[key] = "El mínimo no puede ser mayor que el máximo.";
+    else next[key] = { min: Math.round(min), max: Math.round(max) };
+  }
+  if (Object.keys(errors).length) { viewTargets.errors = errors; flash("error", "Revisá los campos marcados."); render(); return; }
+  try {
+    const doc = { ...S.profile, targets: next, targets_source: "user", updated_at: new Date().toISOString() };
+    await write(() => refs.profile().set(doc));
+    S.profile = doc; showSuccess("Guardamos tus objetivos.");
+  } catch (e) { flash("error", dbError(e)); }
+  render();
+}
+
+async function resetTargets() {
+  const p = S.profile;
+  const targets = L.computeTargets({ sex: p.sex, ageYears: new Date().getFullYear() - p.birth_year, heightCm: p.height_cm, weightKg: p.weight_kg, stepsBand: p.steps_band });
+  const doc = { ...p, targets, targets_source: "computed" };
+  try { await write(() => refs.profile().set(doc)); S.profile = doc; showSuccess("Volvimos a los valores recomendados."); }
+  catch (e) { flash("error", dbError(e)); }
+  render();
+}
+
+// ------------------------------------------------------------------ Apple Health import
+const FFLATE_URL = "https://cdn.jsdelivr.net/npm/fflate@0.8.2/umd/index.js";
+
+function loadFflate() {
+  if (window.fflate) return Promise.resolve(window.fflate);
+  return new Promise((resolve, reject) => {
+    const el = document.createElement("script");
+    el.src = FFLATE_URL;
+    el.onload = () => (window.fflate ? resolve(window.fflate) : reject(new Error("fflate missing")));
+    el.onerror = () => reject(new Error("fflate failed to load"));
+    document.head.append(el);
+  });
+}
+
+const tick = () => new Promise((r) => setTimeout(r, 0));
+
+/** Streams the export through the parser without ever holding the whole file in memory. */
+async function readHealthFile(file, parser, onProgress, signal) {
+  const decoder = new TextDecoder();
+  let read = 0;
+  const isZip = /\.zip$/i.test(file.name) || file.type.includes("zip");
+  let unzip = null;
+  let foundXml = !isZip;
+  if (isZip) {
+    const fflate = await loadFflate();
+    unzip = new fflate.Unzip((entry) => {
+      if (!/(^|\/)export\.xml$/i.test(entry.name)) return; // skip export_cda.xml, routes, ECGs
+      foundXml = true;
+      entry.ondata = (err, data, final) => {
+        if (err) throw err;
+        parser.feed(decoder.decode(data, { stream: !final }));
+      };
+      entry.start();
+    });
+    unzip.register(fflate.UnzipInflate);
+  }
+  const reader = file.stream().getReader();
+  for (;;) {
+    if (signal.aborted) { reader.cancel(); throw Object.assign(new Error("cancelled"), { code: "cancelled" }); }
+    const { done, value } = await reader.read();
+    if (done) break;
+    read += value.length;
+    if (unzip) unzip.push(value, false); else parser.feed(decoder.decode(value, { stream: true }));
+    onProgress(read / Math.max(1, file.size));
+    await tick(); // keep the screen responsive on phones
+  }
+  if (unzip) unzip.push(new Uint8Array(0), true); else parser.feed(decoder.decode());
+  return { foundXml };
+}
+
+async function runHealthImport(file) {
+  if (!file) return;
+  const ctl = new AbortController();
+  const st = (viewSettings.health = { busy: true, label: "Leyendo tu archivo… 0 %", abort: () => ctl.abort() });
+  render();
+  const setLabel = (text) => { st.label = text; const el = document.getElementById("health-progress"); if (el) el.textContent = text; };
+  try {
+    const agg = H.createHealthAggregator({ timeZone: tz(), since: L.addDays(S.today, -365) });
+    const parser = H.createHealthParser(agg);
+    const { foundXml } = await readHealthFile(file, parser,
+      (p) => setLabel(`Leyendo tu archivo… ${Math.round(p * 100)} %`), ctl.signal);
+    const stats = parser.end();
+    if (!foundXml || !stats.sawRoot) throw Object.assign(new Error("not health"), { code: "not_health" });
+    const result = agg.result();
+    if (!result.days.length && !result.weights.length) throw Object.assign(new Error("empty"), { code: "empty" });
+
+    for (const [i, day] of result.days.entries()) {
+      if (ctl.signal.aborted) throw Object.assign(new Error("cancelled"), { code: "cancelled" });
+      if (i % 10 === 0) setLabel(`Guardando… ${i} de ${result.days.length} días`);
+      const snap = await refs.day(day.date).get();
+      await write(() => refs.day(day.date).set(H.mergeImportedDay(snap.exists ? snap.data() : null, day)));
+    }
+    if (result.weights.length) {
+      const dates = new Set(result.weights.map((w) => w.date));
+      const kept = (S.measurements.entries ?? []).filter((e) => !(e.source === "apple_health" && dates.has(e.date)));
+      const body = { entries: [...kept, ...result.weights].sort((a, b) => b.date.localeCompare(a.date)).slice(0, 2000) };
+      await write(() => refs.measurements().set(body));
+      S.measurements = body;
+    }
+    const all = await allDays();
+    viewSettings.health = { done: true, summary: H.importSummary(result), skipped: stats.skippedMalformed + result.counts.badDates };
+    S.habits = H.suggestHabits(all, S.today);
+    showSuccess(viewSettings.health.summary);
+  } catch (e) {
+    const code = e?.code;
+    if (!code) console.error(e);
+    viewSettings.health = code === "cancelled" ? null : { error: {
+      not_health: "Ese archivo no parece un export de Apple Health. Elegí el export.zip que genera la app Salud.",
+      empty: "El archivo no tiene datos de los últimos 12 meses que podamos usar.",
+      quota_exceeded: "No hay más lugar para guardar en este dispositivo. Borrá datos viejos o hacé una copia y empezá de nuevo.",
+    }[code] ?? "No pudimos leer el archivo. Si es muy grande, probá desde la computadora." };
+  }
+  render();
+}
+
+function healthCard() {
+  const st = viewSettings.health;
+  return h("section", { class: "card", "aria-labelledby": "health-h" },
+    h("h2", { id: "health-h" }, "Importar de Apple Health"),
+    h("p", {}, "Sumá tus pasos, entrenamientos, peso, pulso en reposo y sueño de los últimos 12 meses. También podés cargarlos a mano en Hoy y en Progreso: lo que cargues a mano siempre tiene prioridad."),
+    h("details", {},
+      h("summary", {}, "Cómo exportar desde el iPhone"),
+      h("ol", {},
+        h("li", {}, "Abrí la app Salud."),
+        h("li", {}, "Tocá tu foto, arriba a la derecha."),
+        h("li", {}, "Tocá \"Exportar todos los datos de salud\" y esperá."),
+        h("li", {}, "Guardalo en Archivos y elegilo acá abajo (export.zip)."))),
+    st?.busy
+      ? h("div", { class: "stack" }, h("p", { id: "health-progress", role: "status" }, st.label),
+          h("button", { type: "button", onclick: () => st.abort() }, "Cancelar"))
+      : h("div", { class: "field" },
+          h("label", { for: "health-file" }, "Elegir export.zip"),
+          h("input", { type: "file", id: "health-file", accept: ".zip,.xml,application/zip,text/xml", "aria-describedby": "health-hint",
+            onchange: (e) => runHealthImport(e.target.files?.[0]) }),
+          h("p", { class: "hint", id: "health-hint" }, "El archivo se lee en tu dispositivo y no se sube a ningún lado. Si es muy grande, puede tardar unos minutos.")),
+    st?.error ? alertBox("error", st.error) : null,
+    st?.done ? alertBox("ok", st.summary + (st.skipped ? ` Salteamos ${st.skipped} registros dañados.` : "")) : null,
+    st?.done ? habitsCard() : null);
+}
+
+// ------------------------------------------------------------------ habits suggestion
+function habitsCard() {
+  const p = S.profile;
+  const s = S.habits ?? H.suggestHabits(S.recent ?? [], S.today);
+  if (!s) return null;
+  const same = (a = [], b = []) => a.length === b.length && a.every((x, i) => x === b[i]);
+  const changes = [];
+  if (s.stepsBand && s.stepsBand !== p.steps_band) changes.push(`Pasos: promediás ${L.fmtNum(s.avgSteps)} por día (${STEPS[s.stepsBand].toLowerCase()}).`);
+  const days = (wds) => wds.map((d) => WEEKDAYS_LONG[d - 1].toLowerCase()).join(", ") || "ningún día fijo";
+  if (!same(s.gymWeekdays, p.gym_weekdays ?? [])) changes.push(`Pesas: ${days(s.gymWeekdays)}.`);
+  if (!same(s.cardioWeekdays, p.cardio_weekdays ?? [])) changes.push(`Cardio: ${days(s.cardioWeekdays)}.`);
+  if (s.cardioTypes.length && !same([...s.cardioTypes].sort(), [...(p.cardio_types ?? [])].sort())) changes.push(`Tipo de cardio: ${s.cardioTypes.map((t) => L.CARDIO_LABELS[t]?.toLowerCase() ?? t).join(", ")}.`);
+  if (s.cardioMinutes && s.cardioMinutes !== (p.cardio_minutes ?? 45)) changes.push(`Duración del cardio: ${s.cardioMinutes} minutos.`);
+  if (!changes.length) return null;
+  return h("section", { class: "card", "aria-labelledby": "habits-h" },
+    h("h2", { id: "habits-h" }, "Tus datos reales de las últimas 8 semanas"),
+    h("p", {}, "Según lo que registraste, tus hábitos cambiaron:"),
+    h("ul", {}, changes.map((c) => h("li", {}, c))),
+    h("p", { class: "muted" }, p.targets_source === "user"
+      ? "Como editaste tus objetivos a mano, solo actualizamos tus datos; tus objetivos quedan como están."
+      : "Si aceptás, actualizamos tus datos y recalculamos tus objetivos."),
+    h("button", { class: "primary", type: "button", onclick: () => applyHabits(s) }, "Actualizar mis datos"));
+}
+
+async function applyHabits(s) {
+  const p = S.profile;
+  const next = {
+    ...p,
+    steps_band: s.stepsBand ?? p.steps_band,
+    gym_weekdays: s.gymWeekdays,
+    cardio_weekdays: s.cardioWeekdays,
+    cardio_types: s.cardioTypes.length ? s.cardioTypes.filter((t) => t in L.CARDIO_LABELS) : p.cardio_types,
+    cardio_minutes: s.cardioMinutes ?? p.cardio_minutes,
+    updated_at: new Date().toISOString(),
+  };
+  if (p.targets_source !== "user") {
+    next.targets = L.computeTargets({ sex: p.sex, ageYears: new Date().getFullYear() - p.birth_year, heightCm: p.height_cm, weightKg: p.weight_kg, stepsBand: next.steps_band });
+  }
+  try {
+    await write(() => refs.profile().set(next));
+    S.profile = next; S.habits = null;
+    showSuccess(p.targets_source === "user" ? "Actualizamos tus datos." : "Actualizamos tus datos y tus objetivos.");
+  } catch (e) { flash("error", dbError(e)); }
+  render();
+}
+
+// ------------------------------------------------------------------ settings: export / delete
+function viewSettings() {
+  const confirmDelete = viewSettings.confirm === true;
+  return h("div", { class: "stack" },
+    h("h1", {}, "Ajustes"),
+    h("section", { class: "card" },
+      h("h2", {}, "Tu cuenta"),
+      h("p", {}, S.accountName ? `Ingresaste con tu cuenta de Claude: ${S.accountName}.` : "Ingresaste con tu cuenta de Claude."),
+      h("p", { class: "muted" }, "Nutri no tiene usuario ni contraseña propios: cada persona entra con su cuenta de Claude y tiene sus datos separados y privados. Para cerrar sesión, salí de Claude.")),
+    h("a", { class: "btn", href: "#perfil" }, "Editar mis datos"),
+    h("a", { class: "btn", href: "#objetivos" }, "Editar mis objetivos"),
+    healthCard(),
+    h("section", { class: "card" },
+      h("h2", {}, "Dónde se guardan tus datos"),
+      S.mode === "account"
+        ? h("p", {}, "En tu cuenta de Claude. Podés usar Nutri desde cualquier dispositivo con tu sesión iniciada. Nadie más los ve.")
+        : h("p", {}, "En este dispositivo. Claude no permite guardar en tu cuenta desde esta app, así que tus datos viven en este navegador. Nadie más los ve, pero si borrás los datos del navegador se pierden."),
+      S.mode === "device" ? h("p", { class: "muted" }, "Para usar Nutri en otro dispositivo: hacé una copia de seguridad acá y restaurala allá.") : null,
+      S.mode === "device" ? h("p", { class: "muted" }, lastBackup() ? `Última copia: ${new Intl.DateTimeFormat("es-AR", { dateStyle: "medium" }).format(new Date(lastBackup()))}.` : "Todavía no hiciste ninguna copia.") : null),
+    h("section", { class: "card" },
+      h("h2", {}, "Copia de seguridad"),
+      S.downloads
+        ? h("div", { class: "row" },
+            h("button", { type: "button", onclick: () => exportData("json") }, "Hacer copia de seguridad"),
+            h("button", { type: "button", onclick: () => exportData("csv") }, "Descargar comidas (CSV)"))
+        : h("div", { class: "stack" },
+            h("p", { class: "muted" }, "Desde acá no se pueden descargar archivos. Copiá el texto de tu copia y guardalo en una nota."),
+            h("button", { type: "button", onclick: copyBackup }, "Copiar copia de seguridad")),
+      h("div", { class: "field" },
+        h("label", { for: "restore-file" }, "Restaurar una copia"),
+        h("input", { type: "file", id: "restore-file", accept: "application/json,.json", "aria-describedby": "restore-hint",
+          onchange: (e) => { viewSettings.confirmRestore = e.target.files?.[0] ?? null; render(); } }),
+        h("p", { class: "hint", id: "restore-hint" }, "Elegí un archivo de copia de Nutri (.json).")),
+      viewSettings.restoreError ? alertBox("error", viewSettings.restoreError) : null,
+      viewSettings.confirmRestore ? h("div", { class: "stack" },
+        alertBox("warn", "Restaurar reemplaza tu perfil, tus objetivos y tus medidas por los de la copia, y agrega sus comidas."),
+        h("div", { class: "toggle" },
+          h("button", { type: "button", onclick: () => { viewSettings.confirmRestore = null; render(); } }, "Cancelar"),
+          h("button", { class: "primary", type: "button", onclick: () => restoreBackup(viewSettings.confirmRestore) }, "Restaurar"))) : null),
+    (S.profile.hidden_ideas ?? []).length ? h("section", { class: "card" },
+      h("h2", {}, "Ideas ocultas"),
+      h("p", { class: "muted" }, `Ocultaste ${S.profile.hidden_ideas.length} ideas de "¿Qué como?".`),
+      h("button", { type: "button", onclick: () => saveIdeaPrefs({ hidden_ideas: [] }, "Volvemos a mostrarte todas las ideas.") }, "Mostrarlas de nuevo")) : null,
+    h("section", { class: "card" },
+      h("h2", {}, "Borrar todo"),
+      confirmDelete
+        ? h("div", { class: "stack" },
+            alertBox("warn", "Esto borra para siempre tu perfil, tus objetivos, tus comidas y tus medidas. No se puede deshacer."),
+            h("div", { class: "toggle" },
+              h("button", { type: "button", onclick: () => { viewSettings.confirm = false; render(); } }, "Cancelar"),
+              h("button", { class: "danger", type: "button", onclick: deleteAll }, "Sí, borrar todo")))
+        : h("button", { class: "danger", type: "button", onclick: () => { viewSettings.confirm = true; render(); } }, "Borrar todos mis datos")));
+}
+
+async function allDays() {
+  const snap = await refs.days().get();
+  return snap.docs.map((d) => d.data());
+}
+
+async function copyBackup() {
+  try {
+    await navigator.clipboard.writeText(await backupText());
+    markBackup();
+    showSuccess("Copiamos tu copia de seguridad. Pegala en una nota para guardarla.");
+  } catch { flash("error", "No pudimos copiar. Probá desde otro navegador o la computadora."); }
+  render();
+}
+
+async function exportData(kind) {
+  try {
+    const stamp = S.today;
+    const data = kind === "json" ? await backupText() : L.mealsToCsv(await allDays());
+    await S.downloads.save({ filename: `nutri-${kind === "json" ? "copia" : "comidas"}-${stamp}.${kind}`, data });
+    if (kind === "json") { markBackup(); showSuccess("Guardaste tu copia de seguridad."); render(); }
+  } catch (e) {
+    if (e?.code && !["cancelled", "dismissed", "declined"].includes(e.code)) {
+      flash("error", "No pudimos preparar la descarga. Probá de nuevo."); render();
+    }
+  }
+}
+
+async function deleteAll() {
+  try {
+    const snap = await refs.days().get();
+    for (const d of snap.docs) await refs.day(d.id).delete();
+    await refs.measurements().delete();
+    await refs.profile().delete();
+    viewSettings.confirm = false;
+    S.profile = null; S.day = null; S.week = []; S.measurements = { entries: [] };
+    location.hash = "";
+    flash("ok", "Borramos todos tus datos.");
+  } catch (e) { flash("error", dbError(e)); }
+  render();
+}
+
+boot().catch(() => renderOutside());
+</script>
