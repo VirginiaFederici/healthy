@@ -195,3 +195,62 @@ test("ART-02 non-food photo, bad JSON and no permission fall back to manual entr
   await page.getByRole("button", { name: "Guardar comida" }).click();
   await expect(page.getByText(/Esta comida tiene poca proteína/)).toBeVisible();
 });
+
+test("ART-03 hand-typed food: Claude fills in the values, which stay editable", async ({
+  page,
+}) => {
+  await open(page);
+  await onboard(page);
+  await page.goto(`${BASE}/#foto`);
+  await page.getByRole("button", { name: "Cargar a mano" }).click();
+  await expect(page.getByText("Escribí el alimento y Claude completa los valores.")).toBeVisible();
+
+  await page.getByLabel("Cantidad").fill("1/2");
+  await page.getByLabel("Alimento 1", { exact: true }).fill("banana");
+  await page.getByLabel("Alimento 1", { exact: true }).blur();
+  await expect(page.getByText("Valores estimados por Claude. Podés cambiarlos.")).toBeVisible();
+  await expect(page.locator("#it0-kcal")).toHaveValue("50");
+  await expect(page.locator("#it0-carbs")).toHaveValue("12,5");
+  const prompt = await page.evaluate(
+    () => (window as unknown as { __itemPrompts: string[] }).__itemPrompts[0],
+  );
+  expect(prompt).toContain('amount 0.5, unit "unit"');
+  await accessible(page);
+
+  // Editable afterwards
+  await page.locator("#it0-protein").fill("1");
+  await page.locator("#it0-protein").blur();
+  await expect(page.locator("#it0-sum")).toContainText("1 g proteína");
+
+  // Not a food → clear message, nothing filled
+  await page.getByRole("button", { name: "+ Agregar alimento" }).click();
+  await page.getByLabel("Alimento 2", { exact: true }).fill("piedra");
+  await page.getByLabel("Alimento 2", { exact: true }).blur();
+  await expect(page.getByText("No reconocimos ese alimento")).toBeVisible();
+  await page.getByRole("button", { name: "Borrar piedra" }).click();
+
+  await page.getByLabel("¿Qué comida es?").selectOption("colacion");
+  await page.getByRole("button", { name: "Guardar comida" }).click();
+  await expect(page.getByText("banana · ½ unidad")).toBeVisible();
+});
+
+test("ART-04 save errors name the food and field, and '1/2' is a valid amount", async ({
+  page,
+}) => {
+  await open(page);
+  await onboard(page);
+  await page.goto(`${BASE}/#foto`);
+  await page.getByRole("button", { name: "Cargar a mano" }).click();
+  await page.getByLabel("Cantidad").fill("1 unidad");
+  await page.getByLabel("Alimento 1", { exact: true }).fill("banana");
+  await page.getByLabel("Alimento 1", { exact: true }).blur();
+  await expect(page.getByText("Valores estimados por Claude")).toBeVisible();
+  await page.getByRole("button", { name: "Guardar comida" }).click();
+  await expect(page.getByRole("alert")).toContainText(
+    "Alimento 1: la cantidad tiene que ser un número mayor a 0",
+  );
+  await expect(page.locator("#it0-amount")).toBeFocused();
+  await page.locator("#it0-amount").fill("1/2");
+  await page.getByRole("button", { name: "Guardar comida" }).click();
+  await expect(page.getByText("Guardamos tu comida.")).toBeVisible();
+});

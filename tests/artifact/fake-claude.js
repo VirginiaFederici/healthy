@@ -135,6 +135,19 @@
       window.__lastPrompt = prompt;
       window.__lastImages = opts?.images;
       await new Promise((r) => setTimeout(r, 50));
+      if (prompt.includes("<food>")) {
+        window.__itemPrompts = [...(window.__itemPrompts ?? []), prompt];
+        if (prompt.includes("<food>piedra</food>")) return { is_food: false };
+        return {
+          is_food: true,
+          kcal: [45, 55],
+          protein: [0.5, 0.7],
+          carbs: [11, 14],
+          fat: [0.1, 0.3],
+          fiber: [1.2, 1.6],
+          b12: false,
+        };
+      }
       if (prompt.includes("no-comida"))
         return { is_food: false, message: "No encontré comida en esta foto." };
       if (prompt.includes("texto-plano")) throw { code: "invalid_json", message: "x", text: "OK" };

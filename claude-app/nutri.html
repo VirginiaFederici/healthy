@@ -611,51 +611,106 @@ function viewReview() {
   return wrap;
 }
 
+const midText = (r) => L.fmtNum(Math.round(((r.low + r.high) / 2) * 10) / 10);
+
 function itemEditor(item, idx) {
   const d = S.draft;
   const id = `it${idx}`;
+  const $ = (suffix) => document.getElementById(`${id}-${suffix}`);
   const refresh = () => {
-    document.getElementById(`${id}-sum`).textContent = summaryText([item]);
+    $("sum").textContent = summaryText([item]);
     document.getElementById("meal-total").textContent = `Total de esta comida: ${summaryText(d.items)}`;
   };
+  const showValues = () => {
+    for (const m of L.MACROS) { const el = $(m); if (el) el.value = midText(item[m]); }
+    const b12 = $("b12"); if (b12) b12.checked = item.b12;
+    refresh();
+  };
+
+  /** Asks Claude for the values of a food typed by hand ("½ banana"). Fields stay editable. */
+  async function infer() {
+    if (!S.sample || !item.name.trim() || item.inferring) return;
+    item.inferring = true;
+    const status = $("status"); const btn = $("infer");
+    status.textContent = "Calculando los valores con Claude…"; status.className = "hint";
+    if (btn) btn.disabled = true;
+    try {
+      const amount = item.amount > 0 ? item.amount : 1;
+      const raw = await S.sample.json(L.itemPrompt(item.name, amount, item.unit), { modelTier: "quick" });
+      if (!d.items.includes(item)) return; // removed meanwhile
+      const r = L.parseItemEstimate(raw);
+      if (!r.ok) {
+        status.textContent = r.reason === "not_food"
+          ? "No reconocimos ese alimento. Revisá el nombre o completá los valores a mano."
+          : "No pudimos calcular los valores. Probá de nuevo o completalos a mano.";
+        status.className = "err";
+        return;
+      }
+      // Never overwrite a value the person typed while Claude was answering.
+      for (const m of L.MACROS) if (!item.typed?.[m]) item[m] = r.values[m];
+      if (!item.typed?.b12) item.b12 = r.values.b12;
+      Object.assign(item, { inferred: true, edited: true });
+      showValues();
+      status.textContent = "Valores estimados por Claude. Podés cambiarlos.";
+      status.className = "hint";
+      const det = $("details"); if (det) det.open = true;
+    } catch (e) {
+      status.textContent = sampleError(e?.code); status.className = "err";
+    } finally {
+      item.inferring = false;
+      if (btn) { btn.disabled = false; btn.textContent = "Recalcular con Claude"; }
+    }
+  }
+
   const unitSelect = h("select", { id: `${id}-unit`, onchange: (e) => { item.unit = e.target.value; item.edited = true; } },
     Object.entries(L.UNITS).map(([v, [, , label]]) => { const o = h("option", { value: v }, label); o.selected = v === item.unit; return o; }));
   const macroInputs = L.MACROS.map((m) => field(`${id}-${m}`, MACRO_LABEL[m],
-    textInput(`${id}-${m}`, L.fmtNum(Math.round(((item[m].low + item[m].high) / 2) * 10) / 10), {
+    textInput(`${id}-${m}`, midText(item[m]), {
       inputmode: "decimal",
       onchange: (e) => {
         const n = L.parseDecimal(e.target.value);
         if (n === null || n < 0) return;
-        Object.assign(item, L.setSingleValue(item, m, n)); refresh();
+        Object.assign(item, L.setSingleValue(item, m, n));
+        item.typed = { ...item.typed, [m]: true };
+        refresh();
       },
     })));
+  const handTyped = item.aiIndex === null || item.aiIndex === undefined;
   return h("div", { class: "item-card" },
     field(`${id}-name`, `Alimento ${idx + 1}`, textInput(`${id}-name`, item.name, { maxlength: 120,
-      oninput: (e) => { item.name = e.target.value; item.edited = true; } })),
+      "aria-describedby": `${id}-status`,
+      oninput: (e) => {
+        item.name = e.target.value; item.edited = true;
+        $("del")?.setAttribute("aria-label", `Borrar ${item.name.trim() || `alimento ${idx + 1}`}`);
+      },
+      // When a hand-typed food still has no values, fill them in as soon as the name is done.
+      onchange: () => { if (handTyped && !L.hasValues(item)) infer(); } })),
     h("div", { class: "amount-row" },
       field(`${id}-amount`, "Cantidad", textInput(`${id}-amount`, item.amountText, { inputmode: "decimal",
+        "aria-describedby": `${id}-amount-hint`,
         oninput: (e) => {
           item.amountText = e.target.value;
-          const n = L.parseDecimal(e.target.value);
+          const n = L.parseAmount(e.target.value);
           if (n && n > 0 && n <= 2000) {
-            Object.assign(item, L.rescaleItem(item, n), { edited: true });
-            for (const m of L.MACROS) {
-              const el = document.getElementById(`${id}-${m}`);
-              if (el) el.value = L.fmtNum(Math.round(((item[m].low + item[m].high) / 2) * 10) / 10);
-            }
-            refresh();
-          } else item.amount = 0;
-        } })),
+            // Values belong to the last valid amount, so scale from there.
+            Object.assign(item, L.hasValues(item) ? L.rescaleItem(item, n) : { amount: n }, { edited: true, amountValid: true });
+            showValues();
+          } else item.amountValid = false;
+        } }), "Ej: 1, 1/2, 1½"),
       field(`${id}-unit`, "Medida", unitSelect)),
     h("p", { class: "summary", id: `${id}-sum` }, summaryText([item])),
+    h("p", { class: "hint", id: `${id}-status`, role: "status" },
+      handTyped && S.sample && !L.hasValues(item) ? "Escribí el alimento y Claude completa los valores." : ""),
+    S.sample ? h("button", { type: "button", id: `${id}-infer`, onclick: infer },
+      L.hasValues(item) ? "Recalcular con Claude" : "Calcular valores con Claude") : null,
     // Items typed by hand open their values; AI items keep them folded.
-    h("details", { open: item.aiIndex === null || item.aiIndex === undefined || undefined },
+    h("details", { id: `${id}-details`, open: handTyped || undefined },
       h("summary", {}, "Editar valores"),
       h("div", { class: "macro-grid" }, macroInputs),
       h("label", { class: "choice", style: "margin-top:10px" },
-        h("input", { type: "checkbox", checked: item.b12, onchange: (e) => { item.b12 = e.target.checked; } }),
+        h("input", { type: "checkbox", id: `${id}-b12`, checked: item.b12, onchange: (e) => { item.b12 = e.target.checked; item.typed = { ...item.typed, b12: true }; } }),
         "Es carne, pescado, huevo o lácteo")),
-    h("button", { class: "link", type: "button", style: "align-self:flex-start",
+    h("button", { class: "link", type: "button", style: "align-self:flex-start", id: `${id}-del`,
       "aria-label": `Borrar ${item.name || `alimento ${idx + 1}`}`,
       onclick: () => { d.items.splice(idx, 1); render(); } }, "Borrar"));
 }
@@ -672,13 +727,24 @@ async function saveDraft() {
   const d = S.draft;
   const err = L.validateMeal(d);
   if (err) {
-    d.error = err === "noItems" ? "Agregá al menos un alimento."
-      : "Revisá los alimentos: cada uno necesita nombre y cantidad, y valores de 0 o más.";
-    render(); return;
+    const n = err.index + 1;
+    d.error = {
+      noItems: "Agregá al menos un alimento.",
+      name: `Alimento ${n}: escribí qué comiste.`,
+      amount: `Alimento ${n}: la cantidad tiene que ser un número mayor a 0. Ej: 1, 1/2, 1½.`,
+      value: `Alimento ${n}: revisá ${(MACRO_LABEL[err.field] ?? "los valores").toLowerCase()}, tiene que ser 0 o más.`,
+    }[err.code];
+    render();
+    if (err.field) {
+      const el = document.getElementById(`it${err.index}-${err.field}`);
+      el?.closest("details")?.setAttribute("open", "");
+      el?.focus();
+    }
+    return;
   }
   const meal = {
     id: d.id, type: d.type, time: new Date().toISOString(), note: d.note.slice(0, 300),
-    items: d.items.map(({ amountText, edited, ...i }) => ({ ...i, source: edited || i.source === "user" ? "user" : "ai" })),
+    items: d.items.map(({ amountText, amountValid, edited, inferring, typed, ...i }) => ({ ...i, source: edited || i.source === "user" ? "user" : "ai" })),
     // The AI's original answer, kept apart from the corrections (accuracy dataset).
     ai_estimate: d.estimate ?? null,
   };
