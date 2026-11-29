@@ -463,6 +463,7 @@ test("ART-09 changing tabs always starts the new screen at the top", async ({ pa
   await open(page);
   await onboard(page);
   await page.getByRole("link", { name: "Hoy" }).click();
+  await expect(page.locator("#app h1")).toBeFocused(); // navigation finished
   await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
   expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
   for (const tab of ["Progreso", "Objetivos", "Ajustes", "Hoy"]) {
