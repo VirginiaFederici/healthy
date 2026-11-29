@@ -1,6 +1,8 @@
 // A stand-in for the claude.ai viewer runtime (window.claude.use) for local tests only.
 // In-memory db with snapshots, a fixed user id, a scripted photo estimate, captured downloads.
 (() => {
+  // Test knobs (set before this script runs): isOwner, canWrite.
+  const opts = { isOwner: true, canWrite: true, ...(window.__fakeOptions ?? {}) };
   const store = new Map(); // path -> body
   const docListeners = new Map(); // path -> Set(fn)
   const queryListeners = new Set(); // {collection, filter, fn}
@@ -62,6 +64,8 @@
       path,
       get: async () => snapOf(path),
       set: async (body) => {
+        // Like claude.ai for viewers outside the owner's organization: writes are refused.
+        if (!opts.canWrite) throw { code: "invalid_argument", message: "write not allowed" };
         window.__writes = (window.__writes ?? 0) + 1;
         store.set(path, clone(body));
         notify(path);
@@ -86,7 +90,7 @@
   const db = Object.freeze({ doc, collection });
   const user = Object.freeze({
     id: async () => "viewer-1",
-    isOwner: async () => true,
+    isOwner: async () => opts.isOwner,
     me: async () => ({ id: "viewer-1", name: "Vir de Prueba", email: null }),
   });
   const estimate = {

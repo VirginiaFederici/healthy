@@ -143,6 +143,7 @@ details summary { cursor: pointer; color: var(--accent); font-weight: 600; min-h
 <script type="module">
 import * as L from "./logic.js";
 import * as I from "./ideas.js";
+import * as St from "./storage.js";
 
 // The publish skeleton has no lang attribute; screen readers need it to pronounce Spanish.
 document.documentElement.lang = "es-AR";
@@ -240,11 +241,19 @@ async function boot() {
   const [db, user, sample, downloads] = await Promise.all([
     claude.use("db"), claude.use("user"), claude.use("sample"), claude.use("downloads"),
   ]);
-  S.db = db; S.sample = sample; S.downloads = downloads;
-  S.uid = user ? await user.id() : null;
+  S.sample = sample; S.downloads = downloads;
+  const uid = user ? await user.id().catch(() => null) : null;
   S.accountName = user?.me ? ((await user.me().catch(() => null))?.name || "") : "";
-  if (!db) return renderOutside();
-  if (!S.uid) return renderNoAccount();
+  const isOwner = user ? await user.isOwner().catch(() => false) : false;
+
+  // Save in the Claude account when Claude allows it; otherwise on this device.
+  const local = St.deviceStorage();
+  const deviceDb = local ? St.createDeviceDb(local, uid ?? "anon") : null;
+  S.mode = await St.chooseMode({ db, uid, isOwner, device: deviceDb });
+  if (S.mode === "device" && !deviceDb) return renderNoAccount();
+  S.db = S.mode === "account" ? db : deviceDb;
+  S.uid = uid ?? "anon";
+  S.backupKey = `nutri:v1:${S.uid}:last-backup`;
   if (sample) {
     const limits = await sample.limits().catch(() => null);
     S.imagesOk = Boolean(limits?.images);
@@ -292,9 +301,43 @@ function dbError(e) {
 function renderNoAccount() {
   $tabs.hidden = true;
   $app.replaceChildren(h("section", { class: "card" },
-    h("h1", {}, "No pudimos crear tu espacio en Nutri"),
-    h("p", {}, "Claude no nos da una cuenta privada para vos en esta app, así que no podemos guardar tus datos."),
-    h("p", {}, "Pedile a quien te compartió Nutri que te invite por email con acceso de edición, y volvé a abrirla con tu sesión de Claude iniciada.")));
+    h("h1", {}, "No hay dónde guardar tus datos"),
+    h("p", {}, "Claude no permite guardar en tu cuenta desde esta app, y este navegador tiene bloqueado el almacenamiento (por ejemplo, en una ventana privada)."),
+    h("p", {}, "Abrí Nutri en una ventana normal o desde la app de Claude.")));
+}
+
+// ------------------------------------------------------------------ backups (both modes)
+function lastBackup() {
+  try { return Number(localStorage.getItem(S.backupKey)) || 0; } catch { return 0; }
+}
+function markBackup() {
+  try { localStorage.setItem(S.backupKey, String(Date.now())); } catch { /* not critical */ }
+}
+const backupDue = () => S.mode === "device" && Date.now() - lastBackup() > 7 * 86_400_000;
+
+async function backupText() {
+  const days = await allDays();
+  return JSON.stringify({ exported_at: new Date().toISOString(), app: "nutri", version: 1,
+    profile: S.profile, measurements: S.measurements.entries ?? [], days }, null, 2);
+}
+
+async function restoreBackup(file) {
+  viewSettings.restoreError = null;
+  if (!file) return;
+  if (file.size > 10 * 1024 * 1024) { viewSettings.restoreError = "Ese archivo es demasiado grande para ser una copia de Nutri."; render(); return; }
+  const parsed = St.parseBackup(await file.text());
+  if (!parsed.ok) { viewSettings.restoreError = "Ese archivo no es una copia de seguridad de Nutri, o está dañado."; render(); return; }
+  const { profile, days, measurements } = parsed.data;
+  try {
+    for (const d of days) await write(() => refs.day(d.date).set({ date: d.date, gym_day: d.gym_day ?? null, meals: d.meals ?? [] }));
+    await write(() => refs.measurements().set({ entries: measurements }));
+    await write(() => refs.profile().set({ ...profile, updated_at: new Date().toISOString() }));
+    S.profile = profile; S.measurements = { entries: measurements };
+    viewSettings.confirmRestore = null;
+    flash("ok", `Restauramos tu copia: ${days.length} días de comidas y ${measurements.length} medidas.`);
+    location.hash = "#hoy";
+  } catch (e) { flash("error", dbError(e)); }
+  render();
 }
 
 function renderOutside() {
@@ -378,6 +421,12 @@ function viewProfile() {
   return h("div", { class: "stack" },
     h("h1", {}, first ? "Contanos de vos" : "Editar mis datos"),
     first ? h("p", {}, "Con estos datos calculamos tus objetivos diarios. Después los podés cambiar cuando quieras.") : null,
+    first ? h("details", { class: "card", open: viewSettings.restoreError ? true : undefined },
+      h("summary", {}, "¿Ya usabas Nutri en otro dispositivo? Restaurá tu copia"),
+      h("div", { class: "field" },
+        h("label", { for: "restore-first" }, "Archivo de copia de Nutri (.json)"),
+        h("input", { type: "file", id: "restore-first", accept: "application/json,.json", onchange: (e) => restoreBackup(e.target.files?.[0]) })),
+      viewSettings.restoreError ? alertBox("error", viewSettings.restoreError) : null) : null,
     Object.keys(errors).length ? alertBox("error", "Revisá los campos marcados.") : null,
     form);
 }
@@ -471,6 +520,10 @@ function viewToday() {
 
   return h("div", { class: "stack" },
     h("h1", {}, p.display_name ? `Hola, ${p.display_name}` : "Hola"),
+    backupDue() ? h("div", { class: "alert warn", role: "status" },
+      "Tus datos están guardados solo en este dispositivo. ",
+      h("a", { href: "#ajustes" }, "Hacé una copia de seguridad"),
+      " para no perderlos y para usarlos en otro dispositivo.") : null,
     h("div", { class: "row" },
       h("a", { class: "btn primary", href: "#foto" }, S.imagesOk ? "Subí una foto de tu comida" : "Cargar una comida"),
       h("a", { class: "btn", href: "#ideas" }, "¿Qué como?")),
@@ -1025,12 +1078,32 @@ function viewSettings() {
     h("a", { class: "btn", href: "#perfil" }, "Editar mis datos"),
     h("a", { class: "btn", href: "#objetivos" }, "Editar mis objetivos"),
     h("section", { class: "card" },
-      h("h2", {}, "Tus datos"),
-      h("p", { class: "muted" }, "Se guardan solo en tu cuenta de Claude. Nadie más los ve, ni siquiera si compartís esta app."),
-      S.downloads ? h("div", { class: "row" },
-        h("button", { type: "button", onclick: () => exportData("json") }, "Descargar todo (JSON)"),
-        h("button", { type: "button", onclick: () => exportData("csv") }, "Descargar comidas (CSV)"))
-        : h("p", { class: "muted" }, "Para descargar tus datos, abrí Nutri en el navegador o en la computadora.")),
+      h("h2", {}, "Dónde se guardan tus datos"),
+      S.mode === "account"
+        ? h("p", {}, "En tu cuenta de Claude. Podés usar Nutri desde cualquier dispositivo con tu sesión iniciada. Nadie más los ve.")
+        : h("p", {}, "En este dispositivo. Claude no permite guardar en tu cuenta desde esta app, así que tus datos viven en este navegador. Nadie más los ve, pero si borrás los datos del navegador se pierden."),
+      S.mode === "device" ? h("p", { class: "muted" }, "Para usar Nutri en otro dispositivo: hacé una copia de seguridad acá y restaurala allá.") : null,
+      S.mode === "device" ? h("p", { class: "muted" }, lastBackup() ? `Última copia: ${new Intl.DateTimeFormat("es-AR", { dateStyle: "medium" }).format(new Date(lastBackup()))}.` : "Todavía no hiciste ninguna copia.") : null),
+    h("section", { class: "card" },
+      h("h2", {}, "Copia de seguridad"),
+      S.downloads
+        ? h("div", { class: "row" },
+            h("button", { type: "button", onclick: () => exportData("json") }, "Hacer copia de seguridad"),
+            h("button", { type: "button", onclick: () => exportData("csv") }, "Descargar comidas (CSV)"))
+        : h("div", { class: "stack" },
+            h("p", { class: "muted" }, "Desde acá no se pueden descargar archivos. Copiá el texto de tu copia y guardalo en una nota."),
+            h("button", { type: "button", onclick: copyBackup }, "Copiar copia de seguridad")),
+      h("div", { class: "field" },
+        h("label", { for: "restore-file" }, "Restaurar una copia"),
+        h("input", { type: "file", id: "restore-file", accept: "application/json,.json", "aria-describedby": "restore-hint",
+          onchange: (e) => { viewSettings.confirmRestore = e.target.files?.[0] ?? null; render(); } }),
+        h("p", { class: "hint", id: "restore-hint" }, "Elegí un archivo de copia de Nutri (.json).")),
+      viewSettings.restoreError ? alertBox("error", viewSettings.restoreError) : null,
+      viewSettings.confirmRestore ? h("div", { class: "stack" },
+        alertBox("warn", "Restaurar reemplaza tu perfil, tus objetivos y tus medidas por los de la copia, y agrega sus comidas."),
+        h("div", { class: "toggle" },
+          h("button", { type: "button", onclick: () => { viewSettings.confirmRestore = null; render(); } }, "Cancelar"),
+          h("button", { class: "primary", type: "button", onclick: () => restoreBackup(viewSettings.confirmRestore) }, "Restaurar"))) : null),
     (S.profile.hidden_ideas ?? []).length ? h("section", { class: "card" },
       h("h2", {}, "Ideas ocultas"),
       h("p", { class: "muted" }, `Ocultaste ${S.profile.hidden_ideas.length} ideas de "¿Qué como?".`),
@@ -1051,14 +1124,21 @@ async function allDays() {
   return snap.docs.map((d) => d.data());
 }
 
+async function copyBackup() {
+  try {
+    await navigator.clipboard.writeText(await backupText());
+    markBackup();
+    flash("ok", "Copiamos tu copia de seguridad. Pegala en una nota para guardarla.");
+  } catch { flash("error", "No pudimos copiar. Probá desde otro navegador o la computadora."); }
+  render();
+}
+
 async function exportData(kind) {
   try {
-    const days = await allDays();
     const stamp = S.today;
-    const data = kind === "json"
-      ? JSON.stringify({ exported_at: new Date().toISOString(), profile: S.profile, measurements: S.measurements.entries ?? [], days }, null, 2)
-      : L.mealsToCsv(days);
-    await S.downloads.save({ filename: `nutri-${kind === "json" ? "datos" : "comidas"}-${stamp}.${kind}`, data });
+    const data = kind === "json" ? await backupText() : L.mealsToCsv(await allDays());
+    await S.downloads.save({ filename: `nutri-${kind === "json" ? "copia" : "comidas"}-${stamp}.${kind}`, data });
+    if (kind === "json") { markBackup(); flash("ok", "Listo, guardaste tu copia de seguridad."); render(); }
   } catch (e) {
     if (e?.code && !["cancelled", "dismissed", "declined"].includes(e.code)) {
       flash("error", "No pudimos preparar la descarga. Probá de nuevo."); render();

@@ -223,3 +223,20 @@ built-in store (`db`). So the app now lives in `claude-app/`:
   with `source: "idea"` and `idea_id`. Favorites and hidden ideas live in the profile.
 - Fixed while testing: hand-typed foods auto-filled by Claude (quick tier) never overwrite values
   typed meanwhile; amounts accept fractions; save errors name the food and field.
+
+## D-021 · Adaptive storage: Claude account when allowed, otherwise the device (2026-11-29, PO approved)
+
+Copies of new-style artifacts aren't supported (Claude's help documents copying only for legacy
+chat artifacts), and on an individual plan Claude lets only the owner write to the artifact's store.
+So `claude-app/storage.js` picks per viewer:
+
+- owner, or a viewer who already saved in their account → **account** (synced across devices);
+- a viewer who already has data on this device → **device**;
+- otherwise one probe write to their private path decides.
+
+The device store is browser storage implementing the slice of the db API the page uses, namespaced
+per Claude account. Device users see a banner until they make a weekly backup; backups are a JSON
+file (or copied text where downloads aren't available) that can be restored in Ajustes or on the
+first screen of a new device. If Claude ever lets outside viewers save to their account, the probe
+picks it up with no change to the app. Confirming the real behaviour needs one test with a second
+Claude account.

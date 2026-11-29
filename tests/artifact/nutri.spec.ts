@@ -7,19 +7,28 @@ const PAGE = readFileSync("claude-app/nutri.html", "utf8");
 // The artifact tool wraps the page in this skeleton when publishing.
 const SKELETON = `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"></head><body>${PAGE}</body></html>`;
 
-async function open(page: Page, withClaude = true) {
+async function open(
+  page: Page,
+  withClaude = true,
+  fake: { isOwner?: boolean; canWrite?: boolean } = {},
+) {
   await page.route(`${BASE}/**`, (route) => {
     const path = new URL(route.request().url()).pathname;
     if (path === "/" || path === "/index.html")
       return route.fulfill({ contentType: "text/html", body: SKELETON });
-    if (path === "/logic.js" || path === "/ideas.js")
+    if (["/logic.js", "/ideas.js", "/storage.js"].includes(path))
       return route.fulfill({
         contentType: "text/javascript",
         body: readFileSync(`claude-app${path}`, "utf8"),
       });
     return route.fulfill({ status: 404, body: "" });
   });
-  if (withClaude) await page.addInitScript({ path: "tests/artifact/fake-claude.js" });
+  if (withClaude) {
+    await page.addInitScript((o) => {
+      (window as unknown as { __fakeOptions: unknown }).__fakeOptions = o;
+    }, fake);
+    await page.addInitScript({ path: "tests/artifact/fake-claude.js" });
+  }
   await page.goto(`${BASE}/`);
 }
 
@@ -142,13 +151,13 @@ test("ART-01 onboarding → targets → photo → edit → save → today → pr
   // Export
   await page.getByRole("link", { name: "Ajustes" }).click();
   await page.getByRole("button", { name: "Descargar comidas (CSV)" }).click();
-  await page.getByRole("button", { name: "Descargar todo (JSON)" }).click();
+  await page.getByRole("button", { name: "Hacer copia de seguridad" }).click();
   const files = await page.evaluate(
     () => (window as unknown as { __downloads: { filename: string; data: string }[] }).__downloads,
   );
   expect(files.map((f) => f.filename.replace(/\d{4}-\d{2}-\d{2}/, "D"))).toEqual([
     "nutri-comidas-D.csv",
-    "nutri-datos-D.json",
+    "nutri-copia-D.json",
   ]);
   expect(files[0].data).toContain("huevo duro");
   expect(JSON.parse(files[1].data).profile.display_name).toBe("Vir");
@@ -333,6 +342,86 @@ test("ART-06 the earthy palette keeps readable contrast in dark mode too", async
   await accessible(page);
   await page.getByRole("link", { name: "¿Qué como?" }).click();
   await page.getByRole("button", { name: "Sugerime 3 ideas" }).click();
-  await expect(page.getByRole("region", { name: "Ideas sugeridas" }).getByRole("article")).toHaveCount(3);
+  await expect(
+    page.getByRole("region", { name: "Ideas sugeridas" }).getByRole("article"),
+  ).toHaveCount(3);
   await accessible(page);
+});
+
+test("ART-07 someone Claude won't let save in their account: data on the device, backup and restore", async ({
+  page,
+  browser,
+}) => {
+  await open(page, true, { isOwner: false, canWrite: false });
+  await onboard(page);
+  await page.getByRole("link", { name: "Hoy" }).click();
+  await expect(page.getByText("Tus datos están guardados solo en este dispositivo.")).toBeVisible();
+  await page.getByRole("button", { name: "Sí, hoy entreno" }).click();
+
+  // Survives a reload (same device)
+  await page.reload();
+  await expect(page.getByRole("heading", { name: "Hola, Vir" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Sí, hoy entreno" })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+
+  await page.getByRole("link", { name: "Ajustes" }).click();
+  await expect(page.getByText(/^En este dispositivo\./)).toBeVisible();
+  await page.getByRole("button", { name: "Hacer copia de seguridad" }).click();
+  await expect(page.getByText("Listo, guardaste tu copia de seguridad.")).toBeVisible();
+  const backup = await page.evaluate(() =>
+    (window as unknown as { __downloads: { filename: string; data: string }[] }).__downloads.at(
+      -1,
+    )!,
+  );
+  expect(backup.filename).toMatch(/^nutri-copia-\d{4}-\d{2}-\d{2}\.json$/);
+  await accessible(page);
+  await page.getByRole("link", { name: "Hoy" }).click();
+  await expect(page.getByText("Tus datos están guardados solo en este dispositivo.")).toHaveCount(
+    0,
+  );
+
+  // Another device: restore from the first screen
+  const other = await browser.newPage();
+  await open(other, true, { isOwner: false, canWrite: false });
+  await expect(other.getByRole("heading", { name: "Contanos de vos" })).toBeVisible();
+  await other.getByText("¿Ya usabas Nutri en otro dispositivo? Restaurá tu copia").click();
+  await other
+    .getByLabel("Archivo de copia de Nutri (.json)")
+    .setInputFiles({
+      name: "copia.json",
+      mimeType: "application/json",
+      buffer: Buffer.from("no es json"),
+    });
+  await expect(other.getByRole("alert")).toContainText("no es una copia de seguridad de Nutri");
+  await other
+    .getByLabel("Archivo de copia de Nutri (.json)")
+    .setInputFiles({
+      name: "copia.json",
+      mimeType: "application/json",
+      buffer: Buffer.from(backup.data),
+    });
+  await expect(other.getByText(/Restauramos tu copia/)).toBeVisible();
+  await expect(other.getByRole("heading", { name: "Hola, Vir" })).toBeVisible();
+  await expect(other.getByRole("button", { name: "Sí, hoy entreno" })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  await other.close();
+});
+
+test("ART-08 someone Claude lets save in their account uses the account", async ({ page }) => {
+  await open(page, true, { isOwner: false, canWrite: true });
+  await onboard(page);
+  await page.getByRole("link", { name: "Ajustes" }).click();
+  await expect(page.getByText(/^En tu cuenta de Claude\./)).toBeVisible();
+  await page.getByRole("link", { name: "Hoy" }).click();
+  await expect(page.getByText("Tus datos están guardados solo en este dispositivo.")).toHaveCount(
+    0,
+  );
+  const local = await page.evaluate(
+    () => Object.keys(localStorage).filter((k) => k.startsWith("nutri:v1:viewer-1:data")).length,
+  );
+  expect(local).toBe(0);
 });
