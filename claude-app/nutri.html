@@ -107,6 +107,7 @@ fieldset { border: 0; padding: 0; margin: 0; display: flex; flex-direction: colu
 details summary { cursor: pointer; color: var(--accent); font-weight: 600; min-height: 44px; display: flex; align-items: center; }
 .macro-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .summary { font-size: 0.9rem; color: var(--muted); font-variant-numeric: tabular-nums; }
+details ul { margin: 0; padding-left: 1.2rem; display: flex; flex-direction: column; gap: 4px; }
 .history { list-style: none; margin: 0; padding: 0; }
 .history li { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 6px 0; border-bottom: 1px solid var(--line); font-variant-numeric: tabular-nums; }
 .tabs { position: fixed; left: 0; right: 0; bottom: 0; z-index: 5; background: var(--surface); border-top: 1px solid var(--line);
@@ -1065,6 +1066,64 @@ const TARGET_FIELDS = [
   ["proteinPerMeal", "Proteína por comida", "g", "4 comidas de 25 a 35 g."],
 ];
 
+/** "¿Cómo se calcula?": every step with this person's own numbers. */
+function howItWorks() {
+  const p = S.profile;
+  const e = L.explainTargets(p);
+  if (!e) return null;
+  const n = (v) => L.fmtNum(v);
+  const r = (x) => `${n(x.min)} a ${n(x.max)}`;
+  const d = e.defaults;
+  const sexTerm = e.sex === "male" ? "+ 5" : "− 161";
+  const stepsText = { lt5k: "menos de 5.000 pasos", "5k_8k": "entre 5.000 y 8.000 pasos", "8k_12k": "entre 8.000 y 12.000 pasos", gt12k: "más de 12.000 pasos" }[e.stepsBand];
+  const cardioTypes = (p.cardio_types ?? []).map((t) => L.CARDIO_LABELS[t].toLowerCase()).join(", ") || "cardio";
+  const step = (title, ...body) => h("section", { class: "stack", style: "gap:6px" }, h("h3", {}, title), ...body);
+  return h("details", { class: "card", id: "how" },
+    h("summary", {}, "¿Cómo se calcula?"),
+    h("div", { class: "stack" },
+      h("p", {}, "Tus objetivos salen de tu cuerpo, de cuánto te movés y de tu entrenamiento. Son estimaciones basadas en estudios científicos, no reglas exactas."),
+      p.targets_source === "user" ? alertBox("info", "Editaste tus objetivos a mano. Abajo están los valores que recomienda Nutri, como referencia.") : null,
+      step("1. Lo que gastás en reposo",
+        h("p", {}, "Usamos la fórmula de Mifflin-St Jeor, con tu peso, altura, edad y sexo:"),
+        h("p", { class: "summary" }, `10 × ${n(e.weightKg)} + 6,25 × ${n(e.heightCm)} − 5 × ${e.ageYears} ${sexTerm} ≈ ${n(e.bmr)} kcal`),
+        h("p", { class: "muted" }, "Es lo que gastarías en un día sin moverte.")),
+      step("2. Tu movimiento de todos los días",
+        h("p", {}, `Caminás ${stepsText} por día, así que multiplicamos por ${n(e.pal)}: unas ${n(e.restKcal)} kcal en un día de descanso.`),
+        h("p", { class: "muted" }, `Lo mostramos como rango (${r(d.kcalRest)} kcal) porque estas fórmulas tienen un margen de error de alrededor del 10 %.`)),
+      step("3. Tu entrenamiento",
+        h("p", {}, `Los días de pesas sumamos unas ${n(e.gymKcal)} kcal (una hora de pesas).`),
+        e.cardioKcal ? h("p", {}, `Los días de cardio sumamos unas ${n(e.cardioKcal)} kcal (${cardioTypes}, ${p.cardio_minutes ?? 45} minutos).`) : null,
+        h("p", {}, "Todo lo extra va a carbohidratos, que son la energía para entrenar y recuperarte. Así comés más los días que gastás más, y en la semana no subís de peso."),
+        h("p", { class: "muted" }, "Calculamos cuánto suma cada actividad según su intensidad: pesas 5, bici 7, funcional 8 y correr 8,3 veces lo que gastás en reposo.")),
+      step("4. Cómo se reparte",
+        h("ul", {},
+          h("li", {}, `Proteína: 1,6 a 2,0 g por kilo de peso, igual todos los días → ${r(d.protein)} g. Es lo que muestran los estudios para ganar músculo.`),
+          h("li", {}, "Por comida: 25 a 35 g de proteína, repartidos en 4 comidas."),
+          h("li", {}, `Grasas: entre el 25 % y el 35 % de las calorías → ${r(d.fat)} g.`),
+          h("li", {}, `Carbohidratos: lo que queda de las calorías → ${r(d.carbsRest)} g en descanso y ${r(d.carbsGym)} g con pesas. No es una dieta baja en carbohidratos.`),
+          h("li", {}, "Fibra: 25 a 35 g por día."))),
+      step("5. Tu comida",
+        h("p", {}, "Cada comida se guarda con rangos, porque una foto no es una balanza. En Hoy comparamos el punto medio de lo que comiste con los objetivos del día, según lo que entrenaste. Si una comida principal tiene menos de 20 g de proteína, te avisamos.")),
+      step("6. Lo que corrige los errores: peso y cintura",
+        h("p", {}, "En Progreso comparamos tu peso promedio de esta semana con el de hace 4 semanas:"),
+        h("ul", {},
+          h("li", {}, "Si bajaste más de 1 kg: sumá media porción de almidón por día, para no perder músculo."),
+          h("li", {}, "Si subieron el peso y la cintura: media porción menos de almidón en la cena."),
+          h("li", {}, "Si sube el peso pero no la cintura: probablemente es músculo o líquido, y está bien."))),
+      step("Lo que todavía no tenemos en cuenta",
+        h("ul", {},
+          h("li", {}, "Tus pasos reales de cada día: usamos el rango que elegiste."),
+          h("li", {}, "La duración real de cada entrenamiento: usamos la habitual."),
+          h("li", {}, "Pilates y yoga cuentan como descanso, porque gastan poco."))),
+      step("Fuentes",
+        h("ul", { class: "muted" },
+          h("li", {}, "Mifflin y otros (1990); Frankenfield y otros (2005), Academia de Nutrición de EE.UU."),
+          h("li", {}, "Institute of Medicine (2005), niveles de actividad física."),
+          h("li", {}, "Ainsworth y otros (2011), Compendio de Actividad Física."),
+          h("li", {}, "Morton y otros (2018); Jäger y otros (2017, ISSN); Schoenfeld y Aragon (2018), proteína."))),
+      h("p", { class: "muted" }, "Nutri da estimaciones orientativas. No reemplaza el consejo de un médico o nutricionista.")));
+}
+
 function viewTargets() {
   const t = S.profile.targets;
   const errors = viewTargets.errors ?? {};
@@ -1075,6 +1134,7 @@ function viewTargets() {
     h("p", {}, "Son rangos, no límites. Apuntá a quedar dentro del rango la mayoría de los días."),
     (S.profile.cardio_weekdays ?? []).length ? h("p", { class: "muted" }, `Los días de cardio sumamos unas ${L.fmtNum(Math.round(cardioKcal() / 10) * 10)} kcal, todas en carbohidratos (${(S.profile.cardio_types ?? []).map((t) => L.CARDIO_LABELS[t]).join(", ") || "cardio"}, ${S.profile.cardio_minutes ?? 45} min). La proteína y las grasas no cambian.`) : null,
     h("p", { class: "muted" }, S.profile.targets_source === "user" ? "Editados por vos" : "Recomendados por Nutri"),
+    howItWorks(),
     h("form", { class: "stack", novalidate: true, onsubmit: saveTargets },
       TARGET_FIELDS.map(([key, label, unit, explain]) => h("fieldset", { class: "card" },
         h("legend", {}, `${label} (${unit})`),

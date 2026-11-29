@@ -330,3 +330,32 @@ describe("cardio", () => {
     ).toEqual(["Pesas y cardio", "Día de cardio", "Día de descanso"]);
   });
 });
+
+describe("explainTargets (¿Cómo se calcula?)", () => {
+  const p = {
+    sex: "female",
+    birth_year: 1991,
+    height_cm: 177,
+    weight_kg: 62,
+    steps_band: "8k_12k",
+    cardio_weekdays: [3],
+    cardio_types: ["bici"],
+    cardio_minutes: 45,
+  };
+  it("shows each step with the person's own numbers", () => {
+    const e = L.explainTargets(p, 2026);
+    expect(e).toMatchObject({
+      ageYears: 35,
+      bmr: 1390,
+      pal: 1.6,
+      restKcal: 2224,
+      gymKcal: 248,
+      cardioKcal: 279,
+    });
+    expect(e.defaults.protein).toEqual({ min: 100, max: 125 });
+  });
+  it("no cardio days → no cardio line; incomplete profile → null", () => {
+    expect(L.explainTargets({ ...p, cardio_weekdays: [] }, 2026).cardioKcal).toBeNull();
+    expect(L.explainTargets({ ...p, height_cm: null }, 2026)).toBeNull();
+  });
+});

@@ -476,3 +476,19 @@ test("ART-09 changing tabs always starts the new screen at the top", async ({ pa
     await expect(page.locator("#app h1")).toBeFocused();
   }
 });
+
+test("ART-10 Objetivos explains the calculation with the person's own numbers", async ({
+  page,
+}) => {
+  await open(page);
+  await onboard(page);
+  await page.getByText("¿Cómo se calcula?").click();
+  const how = page.locator("#how");
+  await expect(how.getByRole("heading", { name: "1. Lo que gastás en reposo" })).toBeVisible();
+  await expect(how).toContainText("10 × 62 + 6,25 × 177");
+  await expect(how).toContainText("multiplicamos por 1,6");
+  await expect(how).toContainText("Los días de pesas sumamos unas 248 kcal");
+  await expect(how).toContainText("Los días de cardio sumamos unas 279 kcal (bici, 45 minutos)");
+  await expect(how).toContainText("100 a 125 g");
+  await accessible(page);
+});

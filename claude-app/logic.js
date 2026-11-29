@@ -126,6 +126,35 @@ export function activityFor(day, profile, weekday) {
   return { gym, cardio };
 }
 
+/**
+ * The numbers behind the default targets for one person, for the "¿Cómo se calcula?" section.
+ * Returns null when the profile is incomplete.
+ */
+export function explainTargets(p, year = new Date().getFullYear()) {
+  const inputs = {
+    sex: p.sex,
+    ageYears: year - p.birth_year,
+    heightCm: p.height_cm,
+    weightKg: p.weight_kg,
+    stepsBand: p.steps_band,
+  };
+  if (Object.keys(validateTargetInputs(inputs)).length) return null;
+  const bmr = restingEnergy(inputs);
+  const pal = REST_DAY_PAL[inputs.stepsBand];
+  const rest = bmr * pal;
+  const gym = gymSessionKcal(inputs.weightKg);
+  const cardio = cardioSessionKcal(inputs.weightKg, p.cardio_types ?? [], p.cardio_minutes ?? 45);
+  return {
+    ...inputs,
+    bmr: Math.round(bmr),
+    pal,
+    restKcal: Math.round(rest),
+    gymKcal: Math.round(gym),
+    cardioKcal: (p.cardio_weekdays ?? []).length ? Math.round(cardio) : null,
+    defaults: computeTargets(inputs),
+  };
+}
+
 export function activityName({ gym, cardio }) {
   if (gym && cardio) return "Pesas y cardio";
   if (gym) return "Día de pesas";
