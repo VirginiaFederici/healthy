@@ -3,38 +3,39 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,700&family=Figtree:wght@400;500;600&display=swap">
 <style>
-/* Layout: one narrow phone column; a fixed bottom tab bar; cards only for meals and forms. */
+/* Layout: one narrow phone column; a fixed bottom tab bar; cards only for meals and forms.
+   Palette: stone greys, moss and lichen greens, ochre for warnings (earthy, not cream). */
 :root {
-  --bg: #f4f7f3;
-  --surface: #ffffff;
-  --ink: #17211d;
-  --muted: #55625c;
-  --line: #d5ddd8;
-  --accent: #1d6b4e;
-  --accent-ink: #ffffff;
-  --accent-soft: #dcefe5;
-  --band: #b9dcc9;
-  --warn: #9a5a00;
-  --warn-soft: #fff1d9;
-  --bad: #a3261b;
-  --bad-soft: #fde8e5;
-  --info-soft: #e3eef9;
+  --bg: #ecebe4;
+  --surface: #f9f8f3;
+  --ink: #22261f;
+  --muted: #5c6055;
+  --line: #d3d1c6;
+  --accent: #4a6b3a;
+  --accent-ink: #f7f6f0;
+  --accent-soft: #dfe6d3;
+  --band: #c2d0ab;
+  --warn: #85561a;
+  --warn-soft: #f2e6cf;
+  --bad: #9b3a26;
+  --bad-soft: #f5e1da;
+  --info-soft: #e4e2d7;
   --font-display: "Bricolage Grotesque", "Avenir Next", system-ui, sans-serif;
   --font-body: "Figtree", system-ui, -apple-system, "Segoe UI", sans-serif;
   --r: 12px;
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
-    --bg: #101614; --surface: #18211e; --ink: #e8efeb; --muted: #a2b1aa; --line: #2d3a35;
-    --accent: #5cc195; --accent-ink: #0d1a14; --accent-soft: #1e3a2e; --band: #2b5642;
-    --warn: #f0b860; --warn-soft: #3a2c12; --bad: #ff8f84; --bad-soft: #3b1b18; --info-soft: #1b2a3a;
+    --bg: #191b17; --surface: #22251f; --ink: #e9e8e0; --muted: #a9ab9f; --line: #393c32;
+    --accent: #a3bf87; --accent-ink: #1a1f15; --accent-soft: #2f3a27; --band: #4c5f3b;
+    --warn: #dcab63; --warn-soft: #3a2f1c; --bad: #e9937d; --bad-soft: #3d221c; --info-soft: #2b2c25;
     color-scheme: dark;
   }
 }
 :root[data-theme="dark"] {
-  --bg: #101614; --surface: #18211e; --ink: #e8efeb; --muted: #a2b1aa; --line: #2d3a35;
-  --accent: #5cc195; --accent-ink: #0d1a14; --accent-soft: #1e3a2e; --band: #2b5642;
-  --warn: #f0b860; --warn-soft: #3a2c12; --bad: #ff8f84; --bad-soft: #3b1b18; --info-soft: #1b2a3a;
+  --bg: #191b17; --surface: #22251f; --ink: #e9e8e0; --muted: #a9ab9f; --line: #393c32;
+  --accent: #a3bf87; --accent-ink: #1a1f15; --accent-soft: #2f3a27; --band: #4c5f3b;
+  --warn: #dcab63; --warn-soft: #3a2f1c; --bad: #e9937d; --bad-soft: #3d221c; --info-soft: #2b2c25;
   color-scheme: dark;
 }
 * { box-sizing: border-box; }
@@ -141,6 +142,7 @@ details summary { cursor: pointer; color: var(--accent); font-weight: 600; min-h
 
 <script type="module">
 import * as L from "./logic.js";
+import * as I from "./ideas.js";
 
 // The publish skeleton has no lang attribute; screen readers need it to pronounce Spanish.
 document.documentElement.lang = "es-AR";
@@ -240,7 +242,9 @@ async function boot() {
   ]);
   S.db = db; S.sample = sample; S.downloads = downloads;
   S.uid = user ? await user.id() : null;
-  if (!db || !S.uid) return renderOutside();
+  S.accountName = user?.me ? ((await user.me().catch(() => null))?.name || "") : "";
+  if (!db) return renderOutside();
+  if (!S.uid) return renderNoAccount();
   if (sample) {
     const limits = await sample.limits().catch(() => null);
     S.imagesOk = Boolean(limits?.images);
@@ -280,7 +284,17 @@ function subscribeDays() {
 function dbError(e) {
   if (e?.code === "quota_exceeded") return "Se llenó el espacio de datos. Exportá y borrá datos viejos desde Ajustes.";
   if (e?.code === "revoked" || e?.code === "not_granted") return "Nutri ya no tiene acceso a tus datos en esta vista.";
+  if (e?.code === "invalid_argument") return "No tenés permiso para guardar datos en esta app. Pedile a quien te la compartió que te dé acceso de edición.";
   return "No pudimos guardar o leer tus datos. Probá de nuevo en un rato.";
+}
+
+/** Signed in, but Claude gives this viewer no private space on this app (e.g. a guest from outside). */
+function renderNoAccount() {
+  $tabs.hidden = true;
+  $app.replaceChildren(h("section", { class: "card" },
+    h("h1", {}, "No pudimos crear tu espacio en Nutri"),
+    h("p", {}, "Claude no nos da una cuenta privada para vos en esta app, así que no podemos guardar tus datos."),
+    h("p", {}, "Pedile a quien te compartió Nutri que te invite por email con acceso de edición, y volvé a abrirla con tu sesión de Claude iniciada.")));
 }
 
 function renderOutside() {
@@ -291,7 +305,7 @@ function renderOutside() {
 }
 
 // ------------------------------------------------------------------ routing
-const ROUTES = ["hoy", "foto", "progreso", "objetivos", "ajustes", "perfil"];
+const ROUTES = ["hoy", "foto", "ideas", "progreso", "objetivos", "ajustes", "perfil"];
 function route() {
   const r = location.hash.replace("#", "");
   return ROUTES.includes(r) ? r : "hoy";
@@ -313,9 +327,9 @@ function render() {
   $tabs.hidden = false;
   const r = route();
   for (const a of $tabs.querySelectorAll("a")) {
-    if (a.getAttribute("href") === `#${r}`) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current");
+    if (a.getAttribute("href") === `#${r === "ideas" ? "hoy" : r}`) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current");
   }
-  const view = { hoy: viewToday, foto: viewMeal, progreso: viewProgress, objetivos: viewTargets, ajustes: viewSettings }[r]();
+  const view = { hoy: viewToday, foto: viewMeal, ideas: viewIdeas, progreso: viewProgress, objetivos: viewTargets, ajustes: viewSettings }[r]();
   $app.replaceChildren(...[flash && alertBox(flash.kind, flash.text), view].filter(Boolean));
 }
 
@@ -457,7 +471,9 @@ function viewToday() {
 
   return h("div", { class: "stack" },
     h("h1", {}, p.display_name ? `Hola, ${p.display_name}` : "Hola"),
-    h("a", { class: "btn primary", href: "#foto" }, S.imagesOk ? "Subí una foto de tu comida" : "Cargar una comida"),
+    h("div", { class: "row" },
+      h("a", { class: "btn primary", href: "#foto" }, S.imagesOk ? "Subí una foto de tu comida" : "Cargar una comida"),
+      h("a", { class: "btn", href: "#ideas" }, "¿Qué como?")),
     h("section", { class: "stack", "aria-labelledby": "gym-q" },
       h("p", { id: "gym-q", style: "font-weight:600" }, "¿Entrenás hoy en el gimnasio?"),
       h("div", { class: "toggle", role: "group", "aria-labelledby": "gym-q" },
@@ -568,13 +584,15 @@ async function analyze() {
   }
 }
 
-function startDraft(estimate, note = "") {
+function startDraft(estimate, note = "", idea = null) {
+  const items = idea ? I.ideaItems(idea) : estimate ? estimate.items : [L.emptyItem()];
   S.draft = {
     id: newId(),
     type: L.mealTypeForHour(L.localHour(new Date(), tz())),
     note,
     estimate,
-    items: estimate ? estimate.items.map((i) => ({ ...i, amountText: L.fmtNum(i.amount) })) : [{ ...L.emptyItem(), amountText: "1" }],
+    idea: idea ? { id: idea.id, name: idea.name } : null,
+    items: items.map((i) => ({ ...i, amountText: L.fmtNum(i.amount) })),
     error: null,
   };
   location.hash = "#foto";
@@ -585,8 +603,9 @@ function viewReview() {
   const d = S.draft;
   const est = d.estimate;
   const wrap = h("div", { class: "stack" },
-    h("h1", {}, est ? "Revisá y corregí" : "Cargá la comida a mano"),
-    h("p", { class: "muted" }, est ? "Son estimaciones. Cambiá lo que no coincida y después guardá." : "Escribí cada alimento con su cantidad y valores aproximados."));
+    h("h1", {}, est ? "Revisá y corregí" : d.idea ? d.idea.name : "Cargá la comida a mano"),
+    h("p", { class: "muted" }, est ? "Son estimaciones. Cambiá lo que no coincida y después guardá."
+      : d.idea ? "Ajustá las cantidades a lo que vas a comer y guardá." : "Escribí cada alimento con su cantidad y valores aproximados."));
   if (S.photoError) { wrap.append(alertBox("error", S.photoError)); S.photoError = null; }
   if (S.photo && est) wrap.append(h("img", { class: "preview", src: S.photo.url, alt: "" }));
   if (est) {
@@ -744,9 +763,10 @@ async function saveDraft() {
   }
   const meal = {
     id: d.id, type: d.type, time: new Date().toISOString(), note: d.note.slice(0, 300),
-    items: d.items.map(({ amountText, amountValid, edited, inferring, typed, ...i }) => ({ ...i, source: edited || i.source === "user" ? "user" : "ai" })),
+    items: d.items.map(({ amountText, amountValid, edited, inferring, typed, ...i }) => ({ ...i, source: edited ? "user" : i.source })),
     // The AI's original answer, kept apart from the corrections (accuracy dataset).
     ai_estimate: d.estimate ?? null,
+    idea_id: d.idea?.id ?? null,
   };
   const body = { ...dayBody(), meals: [...dayBody().meals, meal] };
   try {
@@ -759,6 +779,100 @@ async function saveDraft() {
     location.hash = "#hoy";
   } catch (e) { d.error = dbError(e); }
   render();
+}
+
+// ------------------------------------------------------------------ ideas ("¿Qué como?")
+function ideasContext() {
+  const p = S.profile;
+  const gym = isGymToday();
+  const t = L.targetsForDay(p.targets, gym);
+  const eaten = L.midpoints(L.totals((S.day?.meals ?? []).flatMap((m) => m.items)));
+  const mid = (r) => (r.min + r.max) / 2;
+  const b12 = S.week.flatMap((d) => d.meals ?? []).flatMap((m) => m.items).filter((i) => i.b12).length;
+  return {
+    slot: L.mealTypeForHour(L.localHour(new Date(), tz())),
+    remaining: { kcal: mid(t.kcal) - eaten.kcal, protein: mid(t.protein) - eaten.protein, carbs: mid(t.carbs) - eaten.carbs },
+    gymDay: gym,
+    meatless: (p.meatless_weekdays ?? []).includes(L.isoWeekday(S.today)),
+    b12Low: b12 < 2,
+    disliked: p.disliked_foods ?? [],
+    liked: p.liked_foods ?? [],
+    hidden: p.hidden_ideas ?? [],
+    favorites: p.favorite_ideas ?? [],
+  };
+}
+
+async function suggestIdeas() {
+  const ctx = ideasContext();
+  // "Otras ideas" leaves out the ones on screen, unless that leaves too few.
+  const shown = S.ideas?.picks?.map((p) => p.idea.id) ?? [];
+  let candidates = I.rankIdeas({ ...ctx, hidden: [...ctx.hidden, ...shown] }).slice(0, 8);
+  if (candidates.length < 3) candidates = I.rankIdeas(ctx).slice(0, 8);
+  if (!candidates.length) { S.ideas = { picks: [], ctx }; render(); return; }
+  S.ideas = { loading: true, ctx };
+  render();
+  let raw = null;
+  if (S.sample) {
+    try { raw = await S.sample.json(I.ideasPrompt(ctx, candidates), { modelTier: "quick", cache: false }); }
+    catch (e) { if (!e?.code) console.error(e); S.ideas.note = e?.code === "not_granted" ? null : "Elegimos las ideas sin Claude esta vez."; }
+  }
+  S.ideas = { picks: I.mergePicks(raw, candidates, ctx), ctx, note: S.ideas.note };
+  render();
+}
+
+async function saveIdeaPrefs(patch, message) {
+  const doc = { ...S.profile, ...patch, updated_at: new Date().toISOString() };
+  try { await write(() => refs.profile().set(doc)); S.profile = doc; if (message) flash("ok", message); }
+  catch (e) { flash("error", dbError(e)); }
+  render();
+}
+
+function toggleFavorite(id) {
+  const favs = S.profile.favorite_ideas ?? [];
+  const on = favs.includes(id);
+  saveIdeaPrefs({ favorite_ideas: on ? favs.filter((x) => x !== id) : [...favs, id] }, on ? "La sacamos de tus favoritas." : "La guardamos en tus favoritas.");
+}
+
+function hideIdea(id) {
+  if (S.ideas?.picks) S.ideas.picks = S.ideas.picks.filter((p) => p.idea.id !== id);
+  saveIdeaPrefs({ hidden_ideas: [...new Set([...(S.profile.hidden_ideas ?? []), id])] }, "Listo, no te la mostramos más.");
+}
+
+function ideaCard(entry, { why = null, tip = "" } = {}) {
+  const { idea } = entry;
+  const t = entry.totals ?? I.ideaTotals(idea);
+  const fav = (S.profile.favorite_ideas ?? []).includes(idea.id);
+  return h("article", { class: "card" },
+    h("h3", {}, idea.name),
+    why ? h("p", {}, why) : null,
+    tip ? h("p", { class: "muted" }, `Tip: ${tip}`) : null,
+    h("ul", { class: "meal-items" }, idea.parts.map(([k, amount]) => {
+      const ing = I.INGREDIENTS[k];
+      return h("li", {}, `${ing.name} · ${L.portionLabel(amount, ing.unit)}`);
+    })),
+    h("p", { class: "summary" }, `≈ ${L.fmtNum(t.kcal)} kcal · ${L.fmtNum(t.protein)} g proteína · ${L.fmtNum(t.carbs)} g carbohidratos · ${L.fmtNum(t.fat)} g grasas · ${idea.prep <= 2 ? "sin cocinar" : `${idea.prep} min`}`),
+    h("div", { class: "row" },
+      h("button", { class: "primary", type: "button", onclick: () => startDraft(null, "", idea) }, "Lo como"),
+      h("button", { type: "button", "aria-pressed": String(fav), onclick: () => toggleFavorite(idea.id) }, fav ? "★ Favorita" : "☆ Favorita")),
+    h("button", { class: "link", type: "button", style: "align-self:flex-start", onclick: () => hideIdea(idea.id) }, "No me la muestres más"));
+}
+
+function viewIdeas() {
+  const ctx = ideasContext();
+  const slotName = { desayuno: "el desayuno", almuerzo: "el almuerzo", merienda: "la merienda", cena: "la cena" }[ctx.slot];
+  const favIdeas = (S.profile.favorite_ideas ?? []).map((id) => I.IDEAS.find((i) => i.id === id)).filter(Boolean);
+  const st = S.ideas;
+  return h("div", { class: "stack" },
+    h("h1", {}, "¿Qué como?"),
+    h("p", {}, `Ideas sin cocinar o de menos de 5 minutos para ${slotName}. Te faltan unos ${L.fmtNum(Math.max(0, Math.round(ctx.remaining.protein)))} g de proteína y ${L.fmtNum(Math.max(0, Math.round(ctx.remaining.kcal)))} kcal hoy${ctx.gymDay ? ", y hoy entrenás" : ""}.`),
+    ctx.meatless ? alertBox("info", "Hoy es un día sin carne: te mostramos opciones con huevo, lácteos, legumbres o tofu.") : null,
+    st?.loading
+      ? alertBox("info", "Buscando ideas para vos…")
+      : h("button", { class: "primary", type: "button", onclick: suggestIdeas }, st?.picks ? "Otras ideas" : "Sugerime 3 ideas"),
+    st?.note ? h("p", { class: "muted" }, st.note) : null,
+    st?.picks && !st.picks.length ? alertBox("info", "No encontramos ideas con tus preferencias. Mostrá de nuevo las ideas ocultas desde Ajustes.") : null,
+    st?.picks ? h("section", { class: "stack", "aria-label": "Ideas sugeridas" }, st.picks.map((p) => ideaCard(p, p))) : null,
+    favIdeas.length ? h("section", { class: "stack" }, h("h2", {}, "Tus favoritas"), favIdeas.map((idea) => ideaCard({ idea }))) : null);
 }
 
 // ------------------------------------------------------------------ progress
@@ -904,6 +1018,10 @@ function viewSettings() {
   const confirmDelete = viewSettings.confirm === true;
   return h("div", { class: "stack" },
     h("h1", {}, "Ajustes"),
+    h("section", { class: "card" },
+      h("h2", {}, "Tu cuenta"),
+      h("p", {}, S.accountName ? `Ingresaste con tu cuenta de Claude: ${S.accountName}.` : "Ingresaste con tu cuenta de Claude."),
+      h("p", { class: "muted" }, "Nutri no tiene usuario ni contraseña propios: cada persona entra con su cuenta de Claude y tiene sus datos separados y privados. Para cerrar sesión, salí de Claude.")),
     h("a", { class: "btn", href: "#perfil" }, "Editar mis datos"),
     h("a", { class: "btn", href: "#objetivos" }, "Editar mis objetivos"),
     h("section", { class: "card" },
@@ -913,6 +1031,10 @@ function viewSettings() {
         h("button", { type: "button", onclick: () => exportData("json") }, "Descargar todo (JSON)"),
         h("button", { type: "button", onclick: () => exportData("csv") }, "Descargar comidas (CSV)"))
         : h("p", { class: "muted" }, "Para descargar tus datos, abrí Nutri en el navegador o en la computadora.")),
+    (S.profile.hidden_ideas ?? []).length ? h("section", { class: "card" },
+      h("h2", {}, "Ideas ocultas"),
+      h("p", { class: "muted" }, `Ocultaste ${S.profile.hidden_ideas.length} ideas de "¿Qué como?".`),
+      h("button", { type: "button", onclick: () => saveIdeaPrefs({ hidden_ideas: [] }, "Volvemos a mostrarte todas las ideas.") }, "Mostrarlas de nuevo")) : null,
     h("section", { class: "card" },
       h("h2", {}, "Borrar todo"),
       confirmDelete

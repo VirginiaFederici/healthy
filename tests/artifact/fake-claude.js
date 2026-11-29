@@ -84,7 +84,11 @@
     };
   }
   const db = Object.freeze({ doc, collection });
-  const user = Object.freeze({ id: async () => "viewer-1", isOwner: async () => true });
+  const user = Object.freeze({
+    id: async () => "viewer-1",
+    isOwner: async () => true,
+    me: async () => ({ id: "viewer-1", name: "Vir de Prueba", email: null }),
+  });
   const estimate = {
     is_food: true,
     confidence: "media",
@@ -135,6 +139,17 @@
       window.__lastPrompt = prompt;
       window.__lastImages = opts?.images;
       await new Promise((r) => setTimeout(r, 50));
+      if (prompt.includes('"picks"')) {
+        window.__ideaPrompts = [...(window.__ideaPrompts ?? []), prompt];
+        const ids = [...prompt.matchAll(/"id":"([^"]+)"/g)].map((m) => m[1]);
+        return {
+          picks: [
+            { id: ids[1], why: "Te suma proteína sin cocinar.", tip: "Sumale un tomate." },
+            { id: "inventada", why: "x" },
+            { id: ids[0], why: "Rápida y liviana." },
+          ],
+        };
+      }
       if (prompt.includes("<food>")) {
         window.__itemPrompts = [...(window.__itemPrompts ?? []), prompt];
         if (prompt.includes("<food>piedra</food>")) return { is_food: false };

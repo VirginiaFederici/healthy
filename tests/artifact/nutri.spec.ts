@@ -12,10 +12,10 @@ async function open(page: Page, withClaude = true) {
     const path = new URL(route.request().url()).pathname;
     if (path === "/" || path === "/index.html")
       return route.fulfill({ contentType: "text/html", body: SKELETON });
-    if (path === "/logic.js")
+    if (path === "/logic.js" || path === "/ideas.js")
       return route.fulfill({
         contentType: "text/javascript",
-        body: readFileSync("claude-app/logic.js", "utf8"),
+        body: readFileSync(`claude-app${path}`, "utf8"),
       });
     return route.fulfill({ status: 404, body: "" });
   });
@@ -253,4 +253,86 @@ test("ART-04 save errors name the food and field, and '1/2' is a valid amount", 
   await page.locator("#it0-amount").fill("1/2");
   await page.getByRole("button", { name: "Guardar comida" }).click();
   await expect(page.getByText("Guardamos tu comida.")).toBeVisible();
+});
+
+test("ART-05 ¿Qué como?: 3 ideas, favorites, hide, and 'Lo como' logs it", async ({ page }) => {
+  await open(page);
+  await onboard(page);
+  await page.getByRole("link", { name: "Hoy" }).click();
+  await page.getByRole("link", { name: "¿Qué como?" }).click();
+  await expect(page.getByRole("heading", { name: "¿Qué como?" })).toBeVisible();
+  await page.getByRole("button", { name: "Sugerime 3 ideas" }).click();
+  const cards = page.getByRole("region", { name: "Ideas sugeridas" }).getByRole("article");
+  await expect(cards).toHaveCount(3);
+  await expect(cards.first()).toContainText("Te suma proteína sin cocinar.");
+  await expect(cards.first()).toContainText("Tip: Sumale un tomate.");
+  // The invented id was dropped and the list was filled from the local ranking.
+  await expect(page.getByText("x", { exact: true })).toHaveCount(0);
+  await accessible(page);
+
+  const firstName = await cards.first().getByRole("heading").textContent();
+  await cards.first().getByRole("button", { name: "☆ Favorita" }).click();
+  await expect(page.getByText("La guardamos en tus favoritas.")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Tus favoritas" })).toBeVisible();
+
+  const secondName = await cards.nth(1).getByRole("heading").textContent();
+  await cards.nth(1).getByRole("button", { name: "No me la muestres más" }).click();
+  await expect(page.getByText("Listo, no te la mostramos más.")).toBeVisible();
+  await expect(
+    page
+      .getByRole("region", { name: "Ideas sugeridas" })
+      .getByRole("heading", { name: secondName! }),
+  ).toHaveCount(0);
+
+  // Other ideas leaves out the ones already shown
+  await page.getByRole("button", { name: "Otras ideas" }).click();
+  await expect(cards).toHaveCount(3);
+  await expect(
+    page
+      .getByRole("region", { name: "Ideas sugeridas" })
+      .getByRole("heading", { name: firstName! }),
+  ).toHaveCount(0);
+
+  // Lo como → editable review → saved on Hoy
+  await cards.first().getByRole("button", { name: "Lo como" }).click();
+  await expect(
+    page.getByText("Ajustá las cantidades a lo que vas a comer y guardá."),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Guardar comida" }).click();
+  await expect(page.getByText("Guardamos tu comida.")).toBeVisible();
+  const source = await page.evaluate(() => {
+    const s = (
+      window as unknown as {
+        __store: Map<string, { meals: { idea_id: string; items: { source: string }[] }[] }>;
+      }
+    ).__store;
+    const day = [...s.entries()].find(([p]) => p.includes("/days/"))![1];
+    return {
+      idea: day.meals[0].idea_id,
+      sources: [...new Set(day.meals[0].items.map((i) => i.source))],
+    };
+  });
+  expect(source.idea).toBeTruthy();
+  expect(source.sources).toEqual(["idea"]);
+
+  // Hidden ideas can be brought back from Ajustes
+  await page.getByRole("link", { name: "Ajustes" }).click();
+  await expect(page.getByText("Ingresaste con tu cuenta de Claude")).toBeVisible();
+  await page.getByRole("button", { name: "Mostrarlas de nuevo" }).click();
+  await expect(page.getByText("Volvemos a mostrarte todas las ideas.")).toBeVisible();
+  await accessible(page);
+});
+
+test("ART-06 the earthy palette keeps readable contrast in dark mode too", async ({ page }) => {
+  await page.emulateMedia({ colorScheme: "dark" });
+  await open(page);
+  await accessible(page);
+  await onboard(page);
+  await accessible(page);
+  await page.getByRole("link", { name: "Hoy" }).click();
+  await accessible(page);
+  await page.getByRole("link", { name: "¿Qué como?" }).click();
+  await page.getByRole("button", { name: "Sugerime 3 ideas" }).click();
+  await expect(page.getByRole("region", { name: "Ideas sugeridas" }).getByRole("article")).toHaveCount(3);
+  await accessible(page);
 });

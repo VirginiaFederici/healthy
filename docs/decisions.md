@@ -203,3 +203,23 @@ built-in store (`db`). So the app now lives in `claude-app/`:
   runs the page on iPhone and desktop sizes against a fake viewer runtime
   (`tests/artifact/fake-claude.js`). The real Claude call and the real store can only be checked
   inside claude.ai (manual checklist).
+
+## D-020 · Accounts, palette and "¿Qué como?" in the artifact (2026-11-29)
+
+- **Accounts:** the Claude account *is* the login. No username/password of our own (it would add a
+  weaker second login on top of Claude's). Each viewer gets a private space under
+  `data/users/<their id>/`; the owner can't read it either. Ajustes shows which Claude account is in
+  use. **Limitation:** on an individual plan, people outside the owner's organization may only
+  write if invited by email with edit access, and Claude may give some guests no id; the app then
+  explains it can't create their space. Real multi-user (and selling) still points to the paused
+  Next.js app or a Claude Team plan.
+- **Palette:** stone greys, moss/lichen greens, ochre warnings, in light and dark; checked with axe
+  contrast rules in both themes.
+- **"¿Qué como?":** 42 no-cook ideas (`claude-app/ideas.js`, values per hand portion, ±10 %
+  ranges). A local ranking filters out hidden, disliked and (on meatless days) meat/fish ideas and
+  scores by meal slot, protein left, calories left, gym day and favorites. Claude (quick tier, one
+  call per tap) only picks 3 of the top 8 and writes a short "why" + tip; its ids are validated and
+  the list falls back to the local ranking. "Lo como" opens the usual editable review and saves
+  with `source: "idea"` and `idea_id`. Favorites and hidden ideas live in the profile.
+- Fixed while testing: hand-typed foods auto-filled by Claude (quick tier) never overwrite values
+  typed meanwhile; amounts accept fractions; save errors name the food and field.
