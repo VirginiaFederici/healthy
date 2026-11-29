@@ -117,6 +117,12 @@ export function createDeviceDb(storage, ns = "anon") {
   return {
     doc,
     collection,
+    /** Re-reads everything for current listeners (after data was moved in from elsewhere). */
+    refresh() {
+      for (const [path, fns] of docListeners)
+        for (const fn of fns) queueMicrotask(() => fn(snapOf(path)));
+      for (const q of queryListeners) queueMicrotask(() => q.fn(querySnap(q)));
+    },
     /** True when this account already has anything saved on this device. */
     hasData() {
       for (let i = 0; i < storage.length; i++) if (storage.key(i)?.startsWith(base)) return true;
@@ -148,10 +154,10 @@ const withTimeout = (p, ms) =>
 
 /**
  * Picks where this viewer's data lives. Owner → account. Someone who already saved in their
- * account → account. Someone who already has data on this device → device. Otherwise one probe
- * write to their private path tells us whether Claude lets them save there.
+ * account → account. Otherwise one probe write to their private path tells us whether Claude
+ * lets them save there (the page then offers to move any data left on this device).
  */
-export async function chooseMode({ db, uid, isOwner, device, timeoutMs = 8000 }) {
+export async function chooseMode({ db, uid, isOwner, timeoutMs = 8000 }) {
   if (!db || !uid) return "device";
   if (isOwner) return "account";
   try {
@@ -160,7 +166,8 @@ export async function chooseMode({ db, uid, isOwner, device, timeoutMs = 8000 })
   } catch {
     // unreadable: fall through to the probe
   }
-  if (device?.hasData()) return "device";
+  // Always probe, even with data on this device: if Claude now lets this person save in their
+  // account (for example after being invited as an editor), the page offers to move it there.
   try {
     const probe = db.doc(`data/users/${uid}/probe`);
     await withTimeout(probe.set({ at: new Date().toISOString() }), timeoutMs);
@@ -319,4 +326,80 @@ export async function decryptBackup(text, password) {
     // Wrong password and a tampered file look the same to AES-GCM: both fail authentication.
     throw Object.assign(new Error("bad password"), { code: "bad_password" });
   }
+}
+
+// ---------------------------------------------------------------------------
+// Finding device data saved under another id
+// Device data is namespaced by the Claude viewer id. If Claude hands the same person a different
+// id later (e.g. after the app is updated), their data is still in this browser under the old
+// one. These helpers find it and move it to the current id, only when the person confirms.
+// ---------------------------------------------------------------------------
+
+const PROFILE_KEY = /^nutri:v1:(.+):data\/users\/[^/]+\/profile$/;
+
+/** Other namespaces on this device that hold a Nutri profile: [{ns, name, updatedAt}]. */
+export function otherDeviceProfiles(storage, currentNs) {
+  const found = [];
+  for (let i = 0; i < storage.length; i++) {
+    const key = storage.key(i);
+    const m = key && PROFILE_KEY.exec(key);
+    if (!m || m[1] === currentNs) continue;
+    let p = {};
+    try {
+      p = JSON.parse(storage.getItem(key)) ?? {};
+    } catch {
+      continue;
+    }
+    found.push({
+      ns: m[1],
+      name: typeof p.display_name === "string" ? p.display_name : "",
+      updatedAt: p.updated_at ?? p.created_at ?? null,
+    });
+  }
+  return found.sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt)));
+}
+
+/** Moves every key of `fromNs` to `toNs` (paths included). Returns how many records moved. */
+export function adoptDeviceData(storage, fromNs, toNs) {
+  const from = `${PREFIX}${fromNs}:`;
+  const keys = [];
+  for (let i = 0; i < storage.length; i++) {
+    const k = storage.key(i);
+    if (k?.startsWith(from)) keys.push(k);
+  }
+  for (const k of keys) {
+    const rest = k.slice(from.length).replace(`data/users/${fromNs}/`, `data/users/${toNs}/`);
+    storage.setItem(`${PREFIX}${toNs}:${rest}`, storage.getItem(k));
+  }
+  for (const k of keys) storage.removeItem(k);
+  return keys.length;
+}
+
+/**
+ * Copies one person's Nutri data (profile, measurements, every day) between stores with the same
+ * API, e.g. from this device into the Claude account. The profile is written last, so an
+ * interrupted copy is retried on the next visit. Returns how many days were copied.
+ */
+export async function copyUserData(from, to, uid) {
+  const profileRef = (db) => db.doc(`data/users/${uid}/profile`);
+  const profile = await profileRef(from).get();
+  if (!profile.exists) return 0;
+  const days = await profileRef(from).collection("days").get();
+  for (const d of days.docs) await profileRef(to).collection("days").doc(d.id).set(d.data());
+  const m = await from.doc(`data/users/${uid}/measurements`).get();
+  if (m.exists) await to.doc(`data/users/${uid}/measurements`).set(m.data());
+  await profileRef(to).set(profile.data());
+  return days.docs.length;
+}
+
+/** Removes one person's Nutri records from this device (not their backup date). */
+export function removeDeviceData(storage, ns) {
+  const from = `${PREFIX}${ns}:data/`;
+  const keys = [];
+  for (let i = 0; i < storage.length; i++) {
+    const k = storage.key(i);
+    if (k?.startsWith(from)) keys.push(k);
+  }
+  for (const k of keys) storage.removeItem(k);
+  return keys.length;
 }

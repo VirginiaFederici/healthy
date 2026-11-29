@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { chooseMode, createDeviceDb, parseBackup } from "./storage.js";
+import {
+  chooseMode,
+  copyUserData,
+  createDeviceDb,
+  parseBackup,
+  removeDeviceData,
+} from "./storage.js";
 
 class MemoryStorage {
   #m = new Map();
@@ -100,9 +106,12 @@ describe("chooseMode", () => {
       }),
     ).toBe("account");
   });
-  it("someone with data on this device keeps using the device", async () => {
+  it("someone with data on this device moves to the account once Claude lets them save there", async () => {
     expect(
       await chooseMode({ db: accountDb({ canWrite: true }), uid: "u", device: device(true) }),
+    ).toBe("account");
+    expect(
+      await chooseMode({ db: accountDb({ canWrite: false }), uid: "u", device: device(true) }),
     ).toBe("device");
   });
   it("new person: the probe decides", async () => {
@@ -201,5 +210,74 @@ describe("password-protected backups", async () => {
   it("the real setting uses 600.000 iterations", async () => {
     const file = await encryptBackup("x", "contraseña-segura");
     expect(JSON.parse(file).kdf.iterations).toBe(600_000);
+  });
+});
+
+describe("device data saved under another id", async () => {
+  const { otherDeviceProfiles, adoptDeviceData } = await import("./storage.js");
+  it("finds it and moves it, paths included", async () => {
+    const storage = new MemoryStorage();
+    const old = createDeviceDb(storage, "old-id");
+    await old
+      .doc("data/users/old-id/profile")
+      .set({ display_name: "Ana", updated_at: "2026-11-20" });
+    await old
+      .doc("data/users/old-id/profile")
+      .collection("days")
+      .doc("2026-11-20")
+      .set({ date: "2026-11-20", meals: [{ id: "m" }] });
+    expect(otherDeviceProfiles(storage, "new-id")).toEqual([
+      { ns: "old-id", name: "Ana", updatedAt: "2026-11-20" },
+    ]);
+    expect(otherDeviceProfiles(storage, "old-id")).toEqual([]);
+    expect(adoptDeviceData(storage, "old-id", "new-id")).toBe(2);
+    const now = createDeviceDb(storage, "new-id");
+    expect((await now.doc("data/users/new-id/profile").get()).data().display_name).toBe("Ana");
+    const days = await now.doc("data/users/new-id/profile").collection("days").get();
+    expect(days.docs.map((d) => d.id)).toEqual(["2026-11-20"]);
+    expect(createDeviceDb(storage, "old-id").hasData()).toBe(false);
+  });
+  it("ids with colons are handled", async () => {
+    const storage = new MemoryStorage();
+    await createDeviceDb(storage, "a:b").doc("data/users/a:b/profile").set({ display_name: "X" });
+    expect(otherDeviceProfiles(storage, "c")[0].ns).toBe("a:b");
+  });
+});
+
+describe("moving device data to the account", () => {
+  const memory = () => {
+    const m = new Map();
+    return {
+      get length() {
+        return m.size;
+      },
+      key: (i) => [...m.keys()][i] ?? null,
+      getItem: (k) => (m.has(k) ? m.get(k) : null),
+      setItem: (k, v) => m.set(k, String(v)),
+      removeItem: (k) => m.delete(k),
+    };
+  };
+  it("copies profile, measurements and every day, then the device copy can be removed", async () => {
+    const local = memory();
+    const from = createDeviceDb(local, "u");
+    const to = createDeviceDb(memory(), "u");
+    await from.doc("data/users/u/profile/days/2026-11-28").set({ date: "2026-11-28", meals: [1] });
+    await from.doc("data/users/u/profile/days/2026-11-29").set({ date: "2026-11-29", meals: [] });
+    await from.doc("data/users/u/measurements").set({ entries: [{ weight_kg: 60 }] });
+    await from.doc("data/users/u/profile").set({ display_name: "Ana" });
+    local.setItem("nutri:v1:u:last-backup", "1");
+
+    expect(await copyUserData(from, to, "u")).toBe(2);
+    expect((await to.doc("data/users/u/profile").get()).data()).toEqual({ display_name: "Ana" });
+    expect((await to.doc("data/users/u/measurements").get()).data().entries).toHaveLength(1);
+    expect((await to.doc("data/users/u/profile/days/2026-11-28").get()).data().meals).toEqual([1]);
+
+    expect(removeDeviceData(local, "u")).toBe(4);
+    expect(local.getItem("nutri:v1:u:last-backup")).toBe("1");
+  });
+  it("nothing to copy without a profile", async () => {
+    expect(
+      await copyUserData(createDeviceDb(memory(), "u"), createDeviceDb(memory(), "u"), "u"),
+    ).toBe(0);
   });
 });

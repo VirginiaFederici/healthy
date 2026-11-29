@@ -302,3 +302,47 @@ own energy; Pilates/yoga add nothing. Without logged workouts, the usual gym/car
 - **Supply chain:** the zip library is loaded with Subresource Integrity (sha384) and crossorigin.
 - **Tests:** consent gating, re-consent, decline, privacy pages, XSS payloads from people and from
   Claude, encrypted backup round trip/tamper/wrong password, SRI attribute.
+
+## D-026 · Backups on their own screen; recovering device data after an update (2026-11-29)
+
+- Backups were hard to find inside Ajustes. They now have their own screen ("Copia de seguridad",
+  first button in Ajustes; the Hoy reminder links there), with a paste-the-text restore for phones
+  that can't download files.
+- People who save on their device were starting from zero after some app updates. Device data is
+  namespaced by the Claude viewer id; if a later version gets a different id, the data is still in
+  the browser under the old one. On start, if the current id has nothing but another Nutri profile
+  is on the device, the app offers to use it (moving every record and path to the current id) or to
+  start from zero. Not yet confirmed with the guest that the id is the cause; if data is still
+  lost, the browser storage itself is being cleared and the backup is the safeguard.
+
+## D-027 · Guests: one place for their data, optional activities (2026-11-29)
+
+- **Why guests lost data between the Claude app and the browser:** in device mode each app keeps
+  its own browser storage (the Claude iPhone app and Safari are separate), so the same account
+  sees different data. Only the Claude account syncs. On an individual plan Claude lets an outside
+  person save there only when invited by email as **Editor** (an Editor can also publish new
+  versions of the page, so only for trusted people; it is not the way to open Nutri to many).
+- `chooseMode` now probes even when the device has data. If the account is writable and still
+  empty, the page offers to move the device data there (`copyUserData`, profile last), removes the
+  device copy, and asks for consent again because the storage changed (`hasCurrentConsent(profile,
+mode)`). A restored backup keeps the consent just given for the current storage.
+- **Backups in the Claude app:** when the app blocks both downloads and the clipboard, the
+  encrypted text is shown in a box to copy by hand, with "Ya la guardé".
+- Ajustes shows "Nutri versión N" and where the data is, to tell which version someone has open.
+- **Onboarding:** every physical activity question is optional; no steps chosen uses the lowest
+  band (the conservative choice), and the cardio length has no preselected value.
+
+## D-028 · Moving data between the Claude app and the browser, made simple (2026-11-29, PO choice)
+
+The PO rejected inviting guests as Editors (they could publish code). Without it, the Claude app
+and each browser keep separate data, and the page can't tell that data exists elsewhere (no shared
+storage, no outside network). So the transfer stays manual, but short:
+
+- A place with no data first asks "¡Hola! ¿Ya usaste Nutri?". "Sí, ya lo usé: traer mis datos"
+  leads (after consent) to "Traé tus datos": three numbered steps, a paste box and the key. No
+  sign-up form. "No, es la primera vez" starts as before.
+- Copia de seguridad: one key field (with "Mostrar la clave") instead of two, "Copiar mis datos"
+  first, "Descargar como archivo" second; the success message says what to do on the other side.
+  The restore panel is paste first, the file is an alternative, the key is always visible.
+- Wording: "clave" instead of "contraseña"; errors ask to check that all the text was pasted.
+- Each copy is a snapshot: later changes on one side don't reach the other.

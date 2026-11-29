@@ -1,7 +1,7 @@
 // A stand-in for the claude.ai viewer runtime (window.claude.use) for local tests only.
 // In-memory db with snapshots, a fixed user id, a scripted photo estimate, captured downloads.
 (() => {
-  // Test knobs (set before this script runs): isOwner, canWrite.
+  // Test knobs (set before this script runs): isOwner, canWrite, noDownloads.
   const opts = { isOwner: true, canWrite: true, ...(window.__fakeOptions ?? {}) };
   const store = new Map(); // path -> body
   const docListeners = new Map(); // path -> Set(fn)
@@ -202,7 +202,7 @@
       return { status: "saved" };
     },
   });
-  const caps = { db, user, sample, downloads };
+  const caps = { db, user, sample, downloads: opts.noDownloads ? null : downloads };
   window.__store = store;
   window.claude = Object.freeze({ use: async (name) => caps[name] ?? null });
 })();

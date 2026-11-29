@@ -59,6 +59,7 @@ input[type=text], input[type=date], input:not([type]), select, textarea {
   font: inherit; color: var(--ink); background: var(--surface); border: 1px solid var(--muted);
   border-radius: 10px; padding: 10px 12px; min-height: 44px; width: 100%; }
 textarea { resize: vertical; }
+ol.steps { margin: 0; padding-left: 1.3em; display: grid; gap: 6px; }
 :focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
 .hint { color: var(--muted); font-size: 0.85rem; }
 .err { color: var(--bad); font-size: 0.88rem; font-weight: 600; }
@@ -217,6 +218,8 @@ const SAMPLE_ERRORS = {
 const sampleError = (code) => SAMPLE_ERRORS[code] ?? SAMPLE_ERRORS.upstream_error;
 
 // ------------------------------------------------------------------ state
+/** Shown in Ajustes so we can tell which version someone has open. Bump on every publish. */
+const APP_VERSION = "15";
 const S = {
   db: null, sample: null, downloads: null, uid: null, imagesOk: false,
   profile: undefined,        // undefined = loading, null = none yet
@@ -285,6 +288,18 @@ async function boot() {
   S.db = S.mode === "account" ? db : deviceDb;
   S.uid = uid ?? "anon";
   S.backupKey = `nutri:v1:${S.uid}:last-backup`;
+  S.local = local; S.deviceDb = deviceDb;
+  if (S.mode === "device" && !deviceDb.hasData()) S.foreign = St.otherDeviceProfiles(local, S.uid);
+  // Claude now lets this person save in their account, but their data is still on this device
+  // (from before they could): offer to move it, so it follows them to every device.
+  if (S.mode === "account" && local) {
+    const inAccount = await refs.profile().get().then((p) => p.exists).catch(() => true);
+    if (!inAccount) {
+      const own = deviceDb?.hasData() ? [{ ns: S.uid, name: deviceProfileName(local, S.uid) }] : [];
+      const found = [...own, ...St.otherDeviceProfiles(local, S.uid)];
+      if (found.length) S.move = found;
+    }
+  }
   if (sample) {
     const limits = await sample.limits().catch(() => null);
     S.imagesOk = Boolean(limits?.images);
@@ -323,7 +338,9 @@ function subscribeDays() {
     const ws = L.weekStart(S.today);
     S.week = S.recent.filter((d) => d.date >= ws);
     S.day = S.recent.find((d) => d.date === S.today) ?? null;
-    if (["hoy", "", "progreso", "objetivos"].includes(route())) render();
+    // Without a profile the days don't show anywhere: skip the redraw, so a tap on the first
+    // screens isn't lost when the page is replaced under the finger.
+    if (S.profile && ["hoy", "", "progreso", "objetivos"].includes(route())) render();
   }, (e) => { flash("error", dbError(e)); render(); });
 }
 
@@ -364,24 +381,35 @@ async function pickRestore(file) {
   if (!file) return render();
   if (file.size > 10 * 1024 * 1024) { viewSettings.restoreError = "Ese archivo es demasiado grande para ser una copia de Nutri."; render(); return; }
   const text = await file.text();
-  S.restore = { text, encrypted: St.isEncryptedBackup(text) };
+  S.restore = { text, encrypted: St.isEncryptedBackup(text), name: file.name };
   render();
 }
 
-/** File picker + (if the copy is encrypted) its password + Restaurar. Used in Ajustes and on the first screen. */
-function restorePanel(inputId, label, showWarning) {
-  const r = S.restore;
+/** Paste box (or a file) + the key + "Traer mis datos". Used in Copia de seguridad and on a new device. */
+function restorePanel(inputId, showWarning) {
+  const file = S.restore;
+  const go = () => {
+    viewSettings.restoreError = null;
+    const text = file?.text ?? (document.getElementById(`${inputId}-paste`)?.value ?? "").trim();
+    if (!text) { viewSettings.restoreError = "Pegá el texto de tu copia (o elegí el archivo)."; render(); return; }
+    restoreBackup({ text, encrypted: St.isEncryptedBackup(text) }, document.getElementById(`${inputId}-pw`)?.value ?? "");
+  };
   return h("div", { class: "stack" },
-    h("div", { class: "field" },
-      h("label", { for: inputId }, label),
-      h("input", { type: "file", id: inputId, accept: "application/json,.json", onchange: (e) => pickRestore(e.target.files?.[0]) })),
+    file
+      ? h("div", { class: "stack" },
+          h("p", {}, `Archivo elegido: ${file.name || "copia de Nutri"}`),
+          h("button", { type: "button", onclick: () => { S.restore = null; viewSettings.restoreError = null; render(); } }, "Elegir otro o pegar el texto"))
+      : h("div", { class: "stack" },
+          field(`${inputId}-paste`, "Pegá acá tus datos", h("textarea", { id: `${inputId}-paste`, rows: 4, placeholder: "Mantené apretado y tocá \"Pegar\"" })),
+          h("details", {},
+            h("summary", {}, "¿Tenés la copia como archivo?"),
+            h("div", { class: "field", style: "padding-top:8px" },
+              h("label", { for: `${inputId}-file` }, "Archivo de copia de Nutri (.json)"),
+              h("input", { type: "file", id: `${inputId}-file`, accept: "application/json,.json", onchange: (e) => pickRestore(e.target.files?.[0]) })))),
+    field(`${inputId}-pw`, "Clave de la copia", h("input", { type: "password", id: `${inputId}-pw`, autocomplete: "current-password" }), "La que elegiste al copiar tus datos."),
     viewSettings.restoreError ? alertBox("error", viewSettings.restoreError) : null,
-    r ? h("div", { class: "stack" },
-      showWarning ? alertBox("warn", "Restaurar reemplaza tu perfil, tus objetivos y tus medidas por los de la copia, y agrega sus comidas.") : null,
-      r.encrypted ? field(`${inputId}-pw`, "Contraseña de la copia", h("input", { type: "password", id: `${inputId}-pw`, autocomplete: "current-password" })) : null,
-      h("div", { class: "toggle" },
-        h("button", { type: "button", onclick: () => { S.restore = null; viewSettings.restoreError = null; render(); } }, "Cancelar"),
-        h("button", { class: "primary", type: "button", onclick: () => restoreBackup(r, document.getElementById(`${inputId}-pw`)?.value) }, "Restaurar"))) : null);
+    showWarning ? h("p", { class: "muted" }, "Traer datos reemplaza tu perfil, tus objetivos y tus medidas por los de la copia, y suma sus comidas.") : null,
+    h("button", { class: "primary", type: "button", onclick: go }, "Traer mis datos"));
 }
 
 async function restoreBackup(r, password) {
@@ -392,20 +420,24 @@ async function restoreBackup(r, password) {
     try { text = await St.decryptBackup(r.text, password); }
     catch (e) {
       viewSettings.restoreError = e?.code === "corrupt" ? "El archivo de la copia está dañado."
-        : "La contraseña no es correcta, o el archivo fue modificado.";
+        : "La clave no es correcta, o la copia está incompleta. Revisá que pegaste todo el texto.";
       render(); return;
     }
   }
   const parsed = St.parseBackup(text);
-  if (!parsed.ok) { viewSettings.restoreError = "Ese archivo no es una copia de seguridad de Nutri, o está dañado."; render(); return; }
-  const { profile, days, measurements } = parsed.data;
+  if (!parsed.ok) { viewSettings.restoreError = "Eso no es una copia de Nutri, o está incompleta. Revisá que pegaste todo el texto."; render(); return; }
+  const { days, measurements } = parsed.data;
+  // A copy made where the data lived elsewhere keeps the consent just given for this storage.
+  const profile = P.hasCurrentConsent(parsed.data.profile, S.mode) || !S.consentAccepted
+    ? parsed.data.profile : { ...parsed.data.profile, consent: S.consentAccepted };
   try {
     for (const d of days) await write(() => refs.day(d.date).set({ ...d, meals: d.meals ?? [] }));
     await write(() => refs.measurements().set({ entries: measurements }));
     await write(() => refs.profile().set({ ...profile, updated_at: new Date().toISOString() }));
     S.profile = profile; S.measurements = { entries: measurements };
     S.restore = null;
-    showSuccess(`Restauramos tu copia: ${days.length} días de comidas y ${measurements.length} medidas.`);
+    S.start = null;
+    showSuccess(`Trajimos tus datos: ${days.length} días de comidas y ${measurements.length} medidas.`);
     location.hash = "#hoy";
   } catch (e) { flash("error", dbError(e)); }
   render();
@@ -419,7 +451,7 @@ function renderOutside() {
 }
 
 // ------------------------------------------------------------------ routing
-const ROUTES = ["hoy", "foto", "ideas", "progreso", "objetivos", "ajustes", "perfil", "privacidad", "terminos"];
+const ROUTES = ["hoy", "foto", "ideas", "progreso", "objetivos", "ajustes", "perfil", "privacidad", "terminos", "copia"];
 function route() {
   const r = location.hash.replace("#", "");
   return ROUTES.includes(r) ? r : "hoy";
@@ -434,16 +466,39 @@ function render() {
   // the person navigates somewhere else.
   const flash = S.flash && Date.now() - S.flash.at < 6000 ? S.flash : null;
   const show = (view) => $app.replaceChildren(...[flash && alertBox(flash.kind, flash.text), view].filter(Boolean));
+  // Data from before an update, saved on this device under another id: offer it first.
+  if (S.foreign?.length) {
+    $tabs.hidden = true;
+    show(viewForeign());
+    return;
+  }
+  if (S.move?.length) {
+    $tabs.hidden = true;
+    show(viewMove());
+    return;
+  }
   if (route() === "privacidad" || route() === "terminos") {
     $tabs.hidden = true;
     show(route() === "privacidad" ? viewPrivacy() : viewTerms());
     return;
   }
+  // A place with no data yet (the Claude app and each browser keep their own): ask first whether
+  // this person already uses Nutri somewhere else, instead of starting with the sign-up.
+  if (!S.profile && S.mode === "device" && !S.start) {
+    $tabs.hidden = true;
+    show(viewWelcome());
+    return;
+  }
   // Ley 25.326 arts. 5-7 and 12: explicit consent before any health data is stored, and again
   // when the wording changes.
-  if (!(S.profile ? P.hasCurrentConsent(S.profile) : S.consentAccepted)) {
+  if (!(S.profile ? P.hasCurrentConsent(S.profile, S.mode) : S.consentAccepted)) {
     $tabs.hidden = true;
     show(viewConsent());
+    return;
+  }
+  if (!S.profile && S.start === "import") {
+    $tabs.hidden = true;
+    show(viewImport());
     return;
   }
   if (!S.profile || route() === "perfil") {
@@ -454,9 +509,9 @@ function render() {
   $tabs.hidden = false;
   const r = route();
   for (const a of $tabs.querySelectorAll("a")) {
-    if (a.getAttribute("href") === `#${r === "ideas" ? "hoy" : r}`) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current");
+    if (a.getAttribute("href") === `#${r === "ideas" ? "hoy" : r === "copia" ? "ajustes" : r}`) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current");
   }
-  const view = { hoy: viewToday, foto: viewMeal, ideas: viewIdeas, progreso: viewProgress, objetivos: viewTargets, ajustes: viewSettings }[r]();
+  const view = { hoy: viewToday, foto: viewMeal, ideas: viewIdeas, progreso: viewProgress, objetivos: viewTargets, ajustes: viewSettings, copia: viewBackup }[r]();
   $app.replaceChildren(...[flash && alertBox(flash.kind, flash.text), view].filter(Boolean));
 }
 
@@ -500,6 +555,74 @@ async function acceptConsent() {
     showSuccess("Gracias. Guardamos tu consentimiento.");
   }
   catch (e) { flash("error", dbError(e)); }
+  render();
+}
+
+function viewWelcome() {
+  return h("div", { class: "stack" },
+    h("h1", {}, "¡Hola! ¿Ya usaste Nutri?"),
+    h("p", {}, "Nutri guarda tus datos en el lugar donde lo usás: la app de Claude y el navegador tienen cada uno los suyos. Si ya cargaste tus datos en otro lado, los podés traer acá."),
+    h("button", { class: "primary", type: "button", onclick: () => { S.start = "import"; render(); } }, "Sí, ya lo usé: traer mis datos"),
+    h("button", { type: "button", onclick: () => { S.start = "new"; render(); } }, "No, es la primera vez"));
+}
+
+function viewImport() {
+  return h("div", { class: "stack" },
+    h("h1", {}, "Traé tus datos"),
+    h("ol", { class: "steps" },
+      h("li", {}, "Abrí Nutri donde ya lo usás (por ejemplo, en la app de Claude)."),
+      h("li", {}, "Andá a Ajustes → Copia de seguridad, elegí una clave y tocá \"Copiar mis datos\"."),
+      h("li", {}, "Volvé acá, pegá el texto abajo y escribí la misma clave.")),
+    h("section", { class: "card" }, restorePanel("import", false)),
+    h("button", { type: "button", onclick: () => { S.start = "new"; S.restore = null; viewSettings.restoreError = null; render(); } }, "Mejor empiezo de cero"));
+}
+
+function deviceProfileName(storage, ns) {
+  try { return JSON.parse(storage.getItem(`nutri:v1:${ns}:data/users/${ns}/profile`))?.display_name || ""; }
+  catch { return ""; }
+}
+
+/** Data saved on this device before Claude let this person save in their account. */
+function viewMove() {
+  return h("div", { class: "stack" },
+    h("h1", {}, "Pasá tus datos a tu cuenta de Claude"),
+    h("p", {}, "Ahora Nutri puede guardar tus datos en tu cuenta de Claude, y así los vas a ver en el navegador, en la app y en cualquier dispositivo. Encontramos datos tuyos guardados solo en este dispositivo."),
+    S.move.map((f) => h("button", { class: "primary", type: "button", onclick: () => moveToAccount(f.ns) },
+      `Pasar los datos de ${f.name || "este perfil"} a mi cuenta`)),
+    h("button", { type: "button", onclick: () => { S.move = null; render(); } }, "No son míos: empezar de cero"),
+    h("p", { class: "muted" }, "Después te vamos a pedir que aceptes de nuevo el aviso de privacidad, porque tus datos pasan a guardarse en tu cuenta de Claude, en servidores de Anthropic en Estados Unidos."));
+}
+
+async function moveToAccount(ns) {
+  try {
+    if (ns !== S.uid) St.adoptDeviceData(S.local, ns, S.uid);
+    S.deviceDb.refresh();
+    const days = await St.copyUserData(S.deviceDb, S.db, S.uid);
+    St.removeDeviceData(S.local, S.uid);
+    S.move = null;
+    showSuccess(`Pasamos tus datos a tu cuenta de Claude: ${days} días de comidas.`);
+  } catch (e) { flash("error", `${dbError(e)} Tus datos siguen en este dispositivo.`); }
+  render();
+}
+
+function viewForeign() {
+  const fmt = (d) => (d ? new Intl.DateTimeFormat("es-AR", { dateStyle: "medium" }).format(new Date(d)) : null);
+  return h("div", { class: "stack" },
+    h("h1", {}, "Encontramos datos de Nutri en este dispositivo"),
+    h("p", {}, "Probablemente sean tuyos, guardados antes de una actualización de la app. ¿Querés seguir usándolos?"),
+    S.foreign.map((f) => h("button", { class: "primary", type: "button", onclick: () => adoptForeign(f.ns) },
+      `Usar los datos de ${f.name || "este perfil"}${fmt(f.updatedAt) ? ` (último cambio: ${fmt(f.updatedAt)})` : ""}`)),
+    h("button", { type: "button", onclick: () => { S.foreign = []; render(); } }, "No son míos: empezar de cero"),
+    h("p", { class: "muted" }, "Si no son tuyos, elegí empezar de cero: los datos de esa persona quedan como están."));
+}
+
+function adoptForeign(ns) {
+  try {
+    St.adoptDeviceData(S.local, ns, S.uid);
+    S.foreign = [];
+    S.deviceDb.refresh();
+    showSuccess("Recuperamos tus datos.");
+  } catch { flash("error", "No pudimos recuperar los datos. Probá restaurar una copia de seguridad."); }
   render();
 }
 
@@ -552,6 +675,7 @@ function viewProfile() {
       alertBox("warn", "Si estás embarazada, amamantando o tenés alguna condición médica, consultá con tu médico antes de seguir estos objetivos.")),
     h("section", { class: "card" },
       h("h2", {}, "Tu actividad física"),
+      h("p", { class: "muted" }, "Todo es opcional: marcá solo lo que hacés. Si no hacés alguna actividad, dejala sin marcar."),
       h("fieldset", {}, h("legend", {}, "¿Qué días hacés pesas o gimnasio?"), weekdayChips("gym_weekdays", v.gym_weekdays)),
       h("fieldset", {}, h("legend", {}, "¿Qué días hacés cardio?"), weekdayChips("cardio_weekdays", v.cardio_weekdays)),
       h("fieldset", {}, h("legend", {}, "¿Qué cardio hacés?"),
@@ -559,9 +683,11 @@ function viewProfile() {
           h("input", { type: "checkbox", name: "cardio_types", value, checked: (v.cardio_types ?? []).includes(value) }), label)))),
       h("fieldset", {}, h("legend", {}, "¿Cuánto dura una sesión de cardio?"),
         h("div", { class: "chips" }, [30, 45, 60, 90].map((m) => h("label", { class: "chip" },
-          h("input", { type: "radio", name: "cardio_minutes", value: m, checked: (v.cardio_minutes ?? 45) === m }), `${m} min`)))),
+          h("input", { type: "radio", name: "cardio_minutes", value: m, checked: v.cardio_minutes === m }), `${m} min`)))),
       h("fieldset", {}, h("legend", {}, "¿Otros entrenamientos suaves? (Pilates, yoga…)"), weekdayChips("other_weekdays", v.other_weekdays)),
-      h("fieldset", {}, h("legend", {}, "¿Cuántos pasos hacés en un día normal?"), radios("steps_band", STEPS, v.steps_band),
+      h("fieldset", {}, h("legend", {}, "¿Cuántos pasos hacés en un día normal?"),
+        h("p", { class: "muted" }, "Si no sabés, dejalo sin marcar: calculamos con el valor más bajo, para no pasarnos."),
+        radios("steps_band", STEPS, v.steps_band),
         errors.steps_band ? h("p", { class: "err" }, errors.steps_band) : null)),
     h("section", { class: "card" },
       h("h2", {}, "Tu comida"),
@@ -575,9 +701,7 @@ function viewProfile() {
   return h("div", { class: "stack" },
     h("h1", {}, first ? "Contanos de vos" : "Editar mis datos"),
     first ? h("p", {}, "Con estos datos calculamos tus objetivos diarios. Después los podés cambiar cuando quieras.") : null,
-    first ? h("details", { class: "card", open: viewSettings.restoreError || S.restore ? true : undefined },
-      h("summary", {}, "¿Ya usabas Nutri en otro dispositivo? Restaurá tu copia"),
-      restorePanel("restore-first", "Archivo de copia de Nutri (.json)", false)) : null,
+    first ? h("button", { type: "button", onclick: () => { S.start = "import"; render(); } }, "¿Ya usaste Nutri en otro lugar? Traé tus datos") : null,
     Object.keys(errors).length ? alertBox("error", "Revisá los campos marcados.") : null,
     form);
 }
@@ -601,7 +725,7 @@ async function saveProfile(ev) {
     cardio_minutes: [30, 45, 60, 90].includes(Number(fd.get("cardio_minutes"))) ? Number(fd.get("cardio_minutes")) : 45,
     other_weekdays: days("other_weekdays"),
     meatless_weekdays: days("meatless_weekdays"),
-    steps_band: fd.get("steps_band"),
+    steps_band: fd.get("steps_band") in STEPS ? fd.get("steps_band") : "lt5k",
     liked_foods: list("liked_foods"),
     disliked_foods: list("disliked_foods"),
     cooking: COOKING[fd.get("cooking")] ? fd.get("cooking") : "no_cocino",
@@ -627,7 +751,7 @@ async function saveProfile(ev) {
     ...S.profile, ...p,
     targets: keepUserTargets ? S.profile.targets : L.computeTargets(inputs),
     targets_source: keepUserTargets ? "user" : "computed",
-    consent: S.profile?.consent && P.hasCurrentConsent(S.profile) ? S.profile.consent : S.consentAccepted ?? P.consentRecord(S.mode),
+    consent: S.profile?.consent && P.hasCurrentConsent(S.profile, S.mode) ? S.profile.consent : S.consentAccepted ?? P.consentRecord(S.mode),
     created_at: S.profile?.created_at ?? new Date().toISOString(),
     updated_at: new Date().toISOString(),
   };
@@ -747,9 +871,9 @@ function viewToday() {
   return h("div", { class: "stack" },
     h("h1", {}, p.display_name ? `Hola, ${p.display_name}` : "Hola"),
     backupDue() ? h("div", { class: "alert warn", role: "status" },
-      "Tus datos están guardados solo en este dispositivo. ",
-      h("a", { href: "#ajustes" }, "Hacé una copia de seguridad"),
-      " para no perderlos y para usarlos en otro dispositivo.") : null,
+      "Tus datos están guardados solo acá. ",
+      h("a", { href: "#copia" }, "Hacé una copia de seguridad"),
+      " para no perderlos y para usarlos en otro lugar (el navegador, la app de Claude u otro teléfono).") : null,
     h("div", { class: "row" },
       h("a", { class: "btn primary", href: "#foto" }, S.imagesOk ? "Subí una foto de tu comida" : "Cargar una comida"),
       h("a", { class: "btn", href: "#ideas" }, "¿Qué como?")),
@@ -1598,6 +1722,7 @@ function viewSettings() {
       h("h2", {}, "Tu cuenta"),
       h("p", {}, S.accountName ? `Ingresaste con tu cuenta de Claude: ${S.accountName}.` : "Ingresaste con tu cuenta de Claude."),
       h("p", { class: "muted" }, "Nutri no tiene usuario ni contraseña propios: cada persona entra con su cuenta de Claude y tiene sus datos separados y privados. Para cerrar sesión, salí de Claude.")),
+    h("a", { class: "btn primary", href: "#copia" }, "Copia de seguridad"),
     h("a", { class: "btn", href: "#perfil" }, "Editar mis datos"),
     h("a", { class: "btn", href: "#objetivos" }, "Editar mis objetivos"),
     healthCard(),
@@ -1608,22 +1733,6 @@ function viewSettings() {
         : h("p", {}, "En este dispositivo. Claude no permite guardar en tu cuenta desde esta app, así que tus datos viven en este navegador. Nadie más los ve, pero si borrás los datos del navegador se pierden."),
       S.mode === "device" ? h("p", { class: "muted" }, "Para usar Nutri en otro dispositivo: hacé una copia de seguridad acá y restaurala allá.") : null,
       S.mode === "device" ? h("p", { class: "muted" }, lastBackup() ? `Última copia: ${new Intl.DateTimeFormat("es-AR", { dateStyle: "medium" }).format(new Date(lastBackup()))}.` : "Todavía no hiciste ninguna copia.") : null),
-    h("section", { class: "card", "aria-labelledby": "backup-h" },
-      h("h2", { id: "backup-h" }, "Copia de seguridad"),
-      h("p", { class: "muted" }, "La copia se cifra con una contraseña que elegís vos. Sin ella nadie puede leerla. Si la perdés, esa copia no se puede recuperar."),
-      field("bk-pw", "Contraseña (mínimo 8 caracteres)", h("input", { type: "password", id: "bk-pw", autocomplete: "new-password" })),
-      field("bk-pw2", "Repetí la contraseña", h("input", { type: "password", id: "bk-pw2", autocomplete: "new-password" }), null, viewSettings.backupError),
-      S.downloads
-        ? h("button", { type: "button", onclick: () => makeBackup("file") }, "Hacer copia de seguridad")
-        : h("button", { type: "button", onclick: () => makeBackup("copy") }, "Copiar copia de seguridad"),
-      restorePanel("restore-file", "Restaurar una copia", true)),
-    h("section", { class: "card", "aria-labelledby": "access-h" },
-      h("h2", { id: "access-h" }, "Tus datos sin cifrar"),
-      h("p", { class: "muted" }, "Es tu derecho de acceso: un archivo legible con todos tus datos. No está protegido, así que guardalo en un lugar seguro y no lo compartas."),
-      S.downloads ? h("div", { class: "row" },
-        h("button", { type: "button", onclick: () => exportData("json") }, "Descargar mis datos (JSON)"),
-        h("button", { type: "button", onclick: () => exportData("csv") }, "Descargar comidas (CSV)"))
-        : h("p", { class: "muted" }, "Para descargarlos, abrí Nutri en el navegador o en la computadora.")),
     h("section", { class: "card", "aria-labelledby": "privacy-h" },
       h("h2", { id: "privacy-h" }, "Privacidad"),
       h("p", {}, S.profile.consent?.accepted_at
@@ -1645,8 +1754,43 @@ function viewSettings() {
             h("div", { class: "toggle" },
               h("button", { type: "button", onclick: () => { viewSettings.confirm = false; render(); } }, "Cancelar"),
               h("button", { class: "danger", type: "button", onclick: deleteAll }, "Sí, borrar todo")))
-        : h("button", { class: "danger", type: "button", onclick: () => { viewSettings.confirm = true; render(); } }, "Borrar todos mis datos")));
+        : h("button", { class: "danger", type: "button", onclick: () => { viewSettings.confirm = true; render(); } }, "Borrar todos mis datos")),
+    h("p", { class: "muted", id: "app-version" }, `Nutri versión ${APP_VERSION} · tus datos están ${S.mode === "account" ? "en tu cuenta de Claude" : "en este dispositivo"}.`));
 }
+
+function viewBackup() {
+  const shown = viewBackup.showKey === true;
+  return h("div", { class: "stack" },
+    h("h1", {}, "Copia de seguridad"),
+    h("p", {}, "Sirve para no perder tus datos y para pasarlos a otro lugar: de la app de Claude al navegador, o a otro teléfono."),
+    S.mode === "device" ? h("p", { class: "muted" }, lastBackup() ? `Última copia: ${new Intl.DateTimeFormat("es-AR", { dateStyle: "medium" }).format(new Date(lastBackup()))}.` : "Todavía no hiciste ninguna copia.") : null,
+    h("section", { class: "card", "aria-labelledby": "backup-h" },
+      h("h2", { id: "backup-h" }, "Copiar mis datos"),
+      field("bk-pw", "Elegí una clave (mínimo 8 caracteres)",
+        h("input", { type: shown ? "text" : "password", id: "bk-pw", autocomplete: "new-password", value: viewBackup.key ?? "", oninput: (e) => { viewBackup.key = e.target.value; } }),
+        "Protege tus datos. La vas a necesitar para traerlos: anotala.", viewSettings.backupError),
+      h("label", { class: "choice" },
+        h("input", { type: "checkbox", checked: shown, onchange: (e) => { viewBackup.showKey = e.target.checked; render(); } }), "Mostrar la clave"),
+      h("button", { class: "primary", type: "button", onclick: () => makeBackup("copy") }, "Copiar mis datos"),
+      S.downloads ? h("button", { type: "button", onclick: () => makeBackup("file") }, "Descargar como archivo") : null,
+      viewBackup.text ? h("div", { class: "stack" },
+        alertBox("warn", "Este dispositivo no nos dejó copiar. Copiá vos el texto de abajo: mantené apretado, tocá \"Seleccionar todo\" y \"Copiar\"."),
+        field("bk-text", "Tus datos (protegidos con tu clave)", h("textarea", { id: "bk-text", readonly: "", rows: "6", onfocus: (e) => e.target.select() }, viewBackup.text)),
+        h("button", { class: "primary", type: "button", onclick: () => { viewBackup.text = null; markBackup(); showSuccess(NEXT_STEP); render(); } }, "Ya lo copié")) : null),
+    h("section", { class: "card", "aria-labelledby": "restore-h" },
+      h("h2", { id: "restore-h" }, "Traer datos de otro lugar"),
+      restorePanel("restore", true)),
+    h("section", { class: "card", "aria-labelledby": "access-h" },
+      h("h2", { id: "access-h" }, "Tus datos sin cifrar"),
+      h("p", { class: "muted" }, "Es tu derecho de acceso: un archivo legible con todos tus datos. No está protegido, así que guardalo en un lugar seguro y no lo compartas."),
+      S.downloads ? h("div", { class: "row" },
+        h("button", { type: "button", onclick: () => exportData("json") }, "Descargar mis datos (JSON)"),
+        h("button", { type: "button", onclick: () => exportData("csv") }, "Descargar comidas (CSV)"))
+        : h("p", { class: "muted" }, "Para descargarlos, abrí Nutri en el navegador o en la computadora.")),
+    h("a", { class: "btn", href: "#ajustes" }, "Volver a Ajustes"));
+}
+
+const NEXT_STEP = "Ahora abrí Nutri en el otro lugar, tocá \"Sí, ya lo usé: traer mis datos\" (o Ajustes → Copia de seguridad), pegá y escribí tu clave. Guardá también el texto en una nota, por las dudas.";
 
 async function allDays() {
   const snap = await refs.days().get();
@@ -1657,17 +1801,24 @@ async function allDays() {
 async function makeBackup(kind) {
   viewSettings.backupError = null;
   const pw = document.getElementById("bk-pw")?.value ?? "";
-  const pw2 = document.getElementById("bk-pw2")?.value ?? "";
-  if (pw.length < St.MIN_BACKUP_PASSWORD) { viewSettings.backupError = "La contraseña necesita al menos 8 caracteres."; render(); return; }
-  if (pw !== pw2) { viewSettings.backupError = "Las contraseñas no coinciden."; render(); return; }
+  if (pw.length < St.MIN_BACKUP_PASSWORD) { viewSettings.backupError = "La clave necesita al menos 8 caracteres."; render(); return; }
   try {
     const data = await St.encryptBackup(await backupText(), pw);
-    if (kind === "file") await S.downloads.save({ filename: `nutri-copia-${S.today}.json`, data });
-    else await navigator.clipboard.writeText(data);
+    try {
+      if (kind === "file") await S.downloads.save({ filename: `nutri-copia-${S.today}.json`, data });
+      else await navigator.clipboard.writeText(data);
+    } catch (e) {
+      if (e?.code && ["cancelled", "dismissed", "declined"].includes(e.code)) return;
+      // Some phones block downloads and the clipboard inside apps: show the text to copy by hand.
+      viewBackup.text = data;
+      render();
+      document.getElementById("bk-text")?.focus();
+      return;
+    }
     markBackup();
-    showSuccess(kind === "file" ? "Guardaste tu copia de seguridad." : "Copiamos tu copia de seguridad. Pegala en una nota para guardarla.");
-  } catch (e) {
-    if (e?.code && ["cancelled", "dismissed", "declined"].includes(e.code)) return;
+    viewBackup.key = null;
+    showSuccess(kind === "file" ? "Guardaste tu copia de seguridad." : `Copiamos tus datos. ${NEXT_STEP}`);
+  } catch {
     flash("error", "No pudimos hacer la copia. Probá de nuevo.");
   }
   render();

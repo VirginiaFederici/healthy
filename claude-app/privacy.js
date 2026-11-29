@@ -118,10 +118,20 @@ export const TERMS = [
   "Podés dejar de usar Nutri y borrar todos tus datos cuando quieras.",
 ];
 
-/** True when this profile accepted the current version of everything. */
-export function hasCurrentConsent(profile) {
+/**
+ * True when this profile accepted the current version of everything. With `mode`, the consent
+ * must also be for that storage: data moved from the device to the Claude account is asked again.
+ */
+export function hasCurrentConsent(profile, mode) {
   const c = profile?.consent;
-  return Boolean(c && c.version === CONSENT_VERSION && c.health && c.transfer && c.terms);
+  return Boolean(
+    c &&
+    c.version === CONSENT_VERSION &&
+    c.health &&
+    c.transfer &&
+    c.terms &&
+    (!mode || c.mode === mode),
+  );
 }
 
 export function consentRecord(mode, now = new Date()) {
