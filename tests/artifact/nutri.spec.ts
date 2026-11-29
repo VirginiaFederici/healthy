@@ -492,3 +492,21 @@ test("ART-10 Objetivos explains the calculation with the person's own numbers", 
   await expect(how).toContainText("100 a 125 g");
   await accessible(page);
 });
+
+test("ART-11 photo: camera and photo library are separate buttons (iPhone needs both)", async ({
+  page,
+}) => {
+  await open(page);
+  await onboard(page);
+  await page.goto(`${BASE}/#foto`);
+  const camera = page.locator("#photo-camera");
+  const gallery = page.locator("#photo");
+  await expect(page.getByText("Sacar foto", { exact: true })).toBeVisible();
+  await expect(page.getByText("Elegir de la galería", { exact: true })).toBeVisible();
+  await expect(camera).toHaveAttribute("capture", "environment");
+  expect(await gallery.getAttribute("capture")).toBeNull(); // no capture → iPhone offers the library
+  await camera.setInputFiles(photo);
+  await expect(page.getByAltText("Vista previa de tu foto")).toBeVisible();
+  await expect(page.getByText("Elegir otra de la galería")).toBeVisible();
+  await accessible(page);
+});
