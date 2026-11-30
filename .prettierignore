@@ -9,3 +9,4 @@ package-lock.json
 supabase/config.jsonc
 supabase/templates
 claude-app/nutri.html
+web-dist

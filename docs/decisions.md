@@ -346,3 +346,19 @@ storage, no outside network). So the transfer stays manual, but short:
   The restore panel is paste first, the file is an alternative, the key is always visible.
 - Wording: "clave" instead of "contraseña"; errors ask to check that all the text was pasted.
 - Each copy is a snapshot: later changes on one side don't reach the other.
+
+## D-029 · Nutri web: same app, its own site, a real database (2026-11-30, PO request)
+
+Two invited people kept losing their data even in the same artifact. Inside claude.ai, invited
+people can't write the artifact's store (only owner/Editor), and browser storage inside Claude's
+sandbox isn't reliable (no guarantee in Claude's docs; Safari/iOS treat it as third-party storage).
+The PO asked for something simple, scalable and for non-technical people.
+
+- The same page runs on its own site (`web/host.js` + `claude-app/cloud.js`, see `docs/web.md`),
+  with sign-in by email code (no passwords) or Google, and data in Supabase `user_docs` with RLS.
+  One codebase serves both the Claude version and the web.
+- Privacy texts for the web (`mode: "cloud"`) say plainly that the operator is responsible for the
+  database (Ley 25.326), where it is (São Paulo) and that photos go to Anthropic; consent given in
+  the Claude version doesn't count for the web.
+- AI on the web is off until the PO decides to pay per use; everything else works.
+- The paused Next.js app stays paused; this replaces its role with far less code.

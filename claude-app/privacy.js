@@ -18,11 +18,14 @@ export function consentItems(mode) {
     {
       id: "transfer",
       text:
-        mode === "device"
-          ? "Acepto que las fotos y textos que mande a analizar se envíen a Claude (Anthropic, Estados Unidos), " +
-            "usando mi propia cuenta de Claude. Mis demás datos quedan en este dispositivo."
-          : "Acepto que mis datos se guarden en mi cuenta de Claude, en servidores de Anthropic en Estados Unidos, " +
-            "y que las fotos y textos que mande a analizar se envíen a Claude usando mi propia cuenta.",
+        mode === "cloud"
+          ? "Acepto que mis datos se guarden en la base de datos de Nutri (Supabase, servidores en San Pablo, " +
+            "Brasil) y que las fotos y textos que mande a analizar se envíen a Claude (Anthropic, Estados Unidos)."
+          : mode === "device"
+            ? "Acepto que las fotos y textos que mande a analizar se envíen a Claude (Anthropic, Estados Unidos), " +
+              "usando mi propia cuenta de Claude. Mis demás datos quedan en este dispositivo."
+            : "Acepto que mis datos se guarden en mi cuenta de Claude, en servidores de Anthropic en Estados Unidos, " +
+              "y que las fotos y textos que mande a analizar se envíen a Claude usando mi propia cuenta.",
     },
     {
       id: "terms",
@@ -33,6 +36,18 @@ export function consentItems(mode) {
   ];
 }
 
+/** The short summary on the consent screen, for where the data lives. */
+export function consentSummary(mode) {
+  return mode === "cloud" ? CLOUD_SUMMARY : CONSENT_SUMMARY;
+}
+
+const CLOUD_SUMMARY = [
+  "Tus datos son tuyos: se guardan en tu cuenta de Nutri, separados de los de las demás personas. No se venden ni se comparten.",
+  "Podés descargarlos, corregirlos o borrarlos cuando quieras, desde Ajustes.",
+  "Las fotos se mandan a Claude para estimar la comida y Nutri no las guarda.",
+  "Nutri da estimaciones orientativas: no reemplaza a un médico o nutricionista.",
+];
+
 export const CONSENT_SUMMARY = [
   "Tus datos son tuyos: quien desarrolló Nutri no puede verlos, ni los vende ni los comparte.",
   "Podés descargarlos, corregirlos o borrarlos cuando quieras, desde Ajustes.",
@@ -42,6 +57,7 @@ export const CONSENT_SUMMARY = [
 
 /** The privacy notice (Ley 25.326, art. 6) as [heading, paragraphs[]] pairs. */
 export function privacySections(mode) {
+  if (mode === "cloud") return CLOUD_SECTIONS;
   const where =
     mode === "device"
       ? "En este dispositivo, dentro del navegador o de la app de Claude. Nadie más puede leerlos desde afuera, " +
@@ -104,6 +120,85 @@ export function privacySections(mode) {
       ],
     ],
   ];
+}
+
+// The web version: data in Nutri's own database (Supabase). Whoever runs Nutri is the
+// controller of that database (Ley 25.326 art. 2 "responsable"), so the texts say so plainly.
+const CLOUD_SECTIONS = [
+  [
+    "Quién es responsable de tus datos",
+    [
+      "Nutri guarda tus datos en su propia base de datos, en tu cuenta de Nutri, separados de los de las demás personas. Quien administra Nutri es responsable de esa base de datos y de protegerla.",
+      "Por cómo está armado el sistema, otras personas que usan Nutri no pueden ver tus datos. Quien administra Nutri solo accede a la base para mantenerla o por obligación legal, nunca para mirar datos de una persona, y no los vende ni los comparte.",
+    ],
+  ],
+  [
+    "Qué datos guarda Nutri",
+    [
+      "Tu correo, para que puedas entrar. Y los que vos cargás: un nombre opcional, año de nacimiento, sexo, altura, peso, cintura, comidas, preferencias de comida, días y tipo de entrenamiento, pasos, y los datos de Apple Health que elijas importar (pasos, entrenamientos, peso y, si los marcás, sueño y pulso en reposo).",
+      "No guarda tu fecha de nacimiento completa ni tus fotos.",
+    ],
+  ],
+  [
+    "Para qué se usan",
+    [
+      "Solo para calcular tus objetivos de alimentación, estimar lo que comés, sugerirte comidas y mostrarte tu progreso. No se usan para publicidad ni se cruzan con otras fuentes.",
+    ],
+  ],
+  [
+    "Dónde se guardan",
+    [
+      "En Supabase, un servicio de bases de datos, con servidores en San Pablo, Brasil. La conexión está cifrada y cada persona solo puede leer y escribir lo suyo.",
+    ],
+  ],
+  [
+    "Fotos y textos que analiza Claude",
+    [
+      "Cuando analizás una foto, completás un alimento o pedís ideas, Nutri manda esa foto o ese texto a Claude (Anthropic, Estados Unidos) para estimar los valores. Nutri no guarda la foto: solo la estimación y tus correcciones. Anthropic no usa esos datos para entrenar sus modelos.",
+    ],
+  ],
+  [
+    "Por cuánto tiempo",
+    [
+      "Hasta que los borres o borres tu cuenta. Podés borrar una comida, una medida o todo, cuando quieras.",
+    ],
+  ],
+  [
+    "Tus derechos",
+    [
+      "Acceso: en Ajustes podés descargar todos tus datos.",
+      "Rectificación: podés corregir cualquier dato en la app.",
+      'Supresión y retiro del consentimiento: en Ajustes, "Borrar todos mis datos" los elimina de forma definitiva.',
+      "El titular de los datos personales tiene la facultad de ejercer el derecho de acceso a los mismos en forma gratuita a intervalos no inferiores a seis meses, salvo que se acredite un interés legítimo al efecto conforme lo establecido en el artículo 14, inciso 3 de la Ley N° 25.326.",
+      "La AGENCIA DE ACCESO A LA INFORMACIÓN PÚBLICA, en su carácter de Órgano de Control de la Ley N° 25.326, tiene la atribución de atender las denuncias y reclamos que interpongan quienes resulten afectados en sus derechos por incumplimiento de las normas vigentes en materia de protección de datos personales.",
+    ],
+  ],
+  [
+    "Cómo se protegen",
+    [
+      "Cada persona solo puede acceder a sus propios datos (lo controla la base de datos, no solo la app). Entrás con un código que te llega por correo, sin contraseñas que se puedan filtrar. Las copias de seguridad se cifran con una clave que solo vos conocés.",
+    ],
+  ],
+  [
+    "Cambios",
+    [
+      `Versión del ${CONSENT_DATE_TEXT}. Si cambia algo importante, te lo vamos a pedir aceptar de nuevo.`,
+    ],
+  ],
+];
+
+/** Terms of use for where the data lives. */
+export function terms(mode) {
+  if (mode !== "cloud") return TERMS;
+  return TERMS.map((t) =>
+    t.startsWith("Quien desarrolló Nutri no accede")
+      ? "Quien administra Nutri cuida la base de datos y no mira, vende ni comparte tus datos. Nutri se ofrece tal cual, sin garantía de exactitud de las estimaciones. En la medida en que la ley lo permita, quien la administra no responde por daños que resulten del uso de la app o de decisiones tomadas con su información."
+      : t.startsWith("Sos responsable de cuidar el acceso")
+        ? "Sos responsable de cuidar el acceso a tu correo y a tus copias de seguridad. La clave de una copia no se puede recuperar: si la perdés, esa copia no se puede abrir."
+        : t.startsWith("El uso de Claude dentro de Nutri")
+          ? "Para analizar fotos y textos, Nutri usa Claude (Anthropic), que se rige también por sus propios términos."
+          : t,
+  );
 }
 
 /** Terms of use: the person is responsible for their data and decisions. */
