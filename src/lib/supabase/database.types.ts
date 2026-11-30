@@ -221,6 +221,20 @@ isOneToOne: false
                   Relationships: [
                     
                   ]
+                },"user_docs": {
+                  Row: {
+                    "body": NonNullable<Json>,"path": string,"updated_at": string,"user_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "body": NonNullable<Json>,"path": string,"updated_at"?: string,"user_id": string
+                  }
+                  Update: {
+                    "body"?: NonNullable<Json>,"path"?: string,"updated_at"?: string,"user_id"?: string
+                  }
+                  Relationships: [
+                    
+                  ]
                 },"workouts": {
                   Row: {
                     "active_kcal": number | null,"created_at": string,"duration_min": number | null,"ended_at": string,"id": string,"source": Database["public"]['Enums']["data_source"],"started_at": string,"user_id": string,"workout_type": string

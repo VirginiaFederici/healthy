@@ -45,3 +45,23 @@ describe("privacy notice", () => {
     expect(P.TERMS.join(" ")).toMatch(/Ley 25\.326.*Ley 24\.240/s);
   });
 });
+
+describe("web (cloud) texts", () => {
+  it("say where the data lives and who is responsible, without claiming nobody can access it", () => {
+    const all = P.privacySections("cloud")
+      .flatMap(([h, ps]) => [h, ...ps])
+      .join(" ");
+    expect(all).toMatch(/Supabase.*San Pablo, Brasil/s);
+    expect(all).toMatch(/responsable de esa base de datos/);
+    expect(all).toMatch(/artículo 14, inciso 3/);
+    expect(all).toMatch(/AGENCIA DE ACCESO A LA INFORMACIÓN PÚBLICA/);
+    expect(P.consentSummary("cloud").join(" ")).not.toMatch(/no puede verlos/);
+    expect(P.terms("cloud").join(" ")).not.toMatch(/no accede a tus datos/);
+    expect(P.terms("cloud").join(" ")).toMatch(/Ley 25\.326.*Ley 24\.240/s);
+    expect(P.consentItems("cloud")[1].text).toMatch(/Supabase/);
+  });
+  it("consent given for the Claude version doesn't count for the web one", () => {
+    expect(P.hasCurrentConsent({ consent: P.consentRecord("account") }, "cloud")).toBe(false);
+    expect(P.hasCurrentConsent({ consent: P.consentRecord("cloud") }, "cloud")).toBe(true);
+  });
+});

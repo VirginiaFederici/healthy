@@ -20,6 +20,8 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
+    // Built web version (npm run build:web)
+    "web-dist/**",
   ]),
 ]);
 

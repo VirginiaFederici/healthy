@@ -136,7 +136,7 @@ dialog.success button { min-width: 10rem; }
   <main id="app" class="stack" aria-live="polite">
     <section class="card">
       <h1>Cargando tus datos…</h1>
-      <p class="muted">Nutri guarda todo de forma privada en tu cuenta de Claude.</p>
+      <p class="muted">Nutri guarda tus datos de forma privada.</p>
     </section>
   </main>
   <p class="disclaimer">Nutri da estimaciones orientativas. No reemplaza el consejo de un médico o nutricionista.</p>
@@ -218,8 +218,10 @@ const SAMPLE_ERRORS = {
 const sampleError = (code) => SAMPLE_ERRORS[code] ?? SAMPLE_ERRORS.upstream_error;
 
 // ------------------------------------------------------------------ state
+/** The web version (nutri on its own site, web/host.js) instead of inside claude.ai. */
+const WEB = window.nutriHost?.kind === "web";
 /** Shown in Ajustes so we can tell which version someone has open. Bump on every publish. */
-const APP_VERSION = "15";
+const APP_VERSION = "16";
 const S = {
   db: null, sample: null, downloads: null, uid: null, imagesOk: false,
   profile: undefined,        // undefined = loading, null = none yet
@@ -280,6 +282,12 @@ async function boot() {
   S.accountName = user?.me ? ((await user.me().catch(() => null))?.name || "") : "";
   const isOwner = user ? await user.isOwner().catch(() => false) : false;
 
+  if (WEB) {
+    // Web: the data always lives in Nutri's database, under the signed-in person.
+    S.mode = "cloud"; S.db = db; S.uid = uid;
+    S.backupKey = `nutri:v1:${S.uid}:last-backup`;
+    return startData();
+  }
   // Save in the Claude account when Claude allows it; otherwise on this device.
   const local = St.deviceStorage();
   const deviceDb = local ? St.createDeviceDb(local, uid ?? "anon") : null;
@@ -300,6 +308,11 @@ async function boot() {
       if (found.length) S.move = found;
     }
   }
+  return startData();
+}
+
+async function startData() {
+  const sample = S.sample;
   if (sample) {
     const limits = await sample.limits().catch(() => null);
     S.imagesOk = Boolean(limits?.images);
@@ -445,6 +458,13 @@ async function restoreBackup(r, password) {
 
 function renderOutside() {
   $tabs.hidden = true;
+  if (WEB) {
+    $app.replaceChildren(h("section", { class: "card" },
+      h("h1", {}, "No pudimos cargar tus datos"),
+      h("p", {}, "Tus datos están a salvo. Revisá tu conexión a internet y volvé a intentar."),
+      h("button", { class: "primary", type: "button", onclick: () => location.reload() }, "Volver a intentar")));
+    return;
+  }
   $app.replaceChildren(h("section", { class: "card" },
     h("h1", {}, "Abrí Nutri dentro de Claude"),
     h("p", {}, "Nutri usa tu cuenta de Claude para analizar fotos y guardar tus datos de forma privada. Abrila desde claude.ai o desde la app de Claude con tu sesión iniciada.")));
@@ -484,7 +504,7 @@ function render() {
   }
   // A place with no data yet (the Claude app and each browser keep their own): ask first whether
   // this person already uses Nutri somewhere else, instead of starting with the sign-up.
-  if (!S.profile && S.mode === "device" && !S.start) {
+  if (!S.profile && (S.mode === "device" || S.mode === "cloud") && !S.start) {
     $tabs.hidden = true;
     show(viewWelcome());
     return;
@@ -527,7 +547,7 @@ function viewConsent() {
     h("p", {}, existing
       ? "Para seguir usando Nutri necesitamos que leas y aceptes esta versión."
       : "Nutri guarda datos de salud, que la ley considera sensibles. Por eso te pedimos tu consentimiento antes de guardar nada."),
-    h("ul", {}, P.CONSENT_SUMMARY.map((t) => h("li", {}, t))),
+    h("ul", {}, P.consentSummary(S.mode).map((t) => h("li", {}, t))),
     h("p", {}, "Leé el ", h("a", { href: "#privacidad" }, "aviso de privacidad"), " y los ", h("a", { href: "#terminos" }, "términos de uso"), "."),
     h("fieldset", { class: "card" },
       h("legend", {}, "Tu consentimiento"),
@@ -561,7 +581,9 @@ async function acceptConsent() {
 function viewWelcome() {
   return h("div", { class: "stack" },
     h("h1", {}, "¡Hola! ¿Ya usaste Nutri?"),
-    h("p", {}, "Nutri guarda tus datos en el lugar donde lo usás: la app de Claude y el navegador tienen cada uno los suyos. Si ya cargaste tus datos en otro lado, los podés traer acá."),
+    h("p", {}, WEB
+      ? "Si ya usabas Nutri dentro de Claude, podés traer tus datos acá una sola vez. Después quedan guardados en tu cuenta."
+      : "Nutri guarda tus datos en el lugar donde lo usás: la app de Claude y el navegador tienen cada uno los suyos. Si ya cargaste tus datos en otro lado, los podés traer acá."),
     h("button", { class: "primary", type: "button", onclick: () => { S.start = "import"; render(); } }, "Sí, ya lo usé: traer mis datos"),
     h("button", { type: "button", onclick: () => { S.start = "new"; render(); } }, "No, es la primera vez"));
 }
@@ -570,7 +592,7 @@ function viewImport() {
   return h("div", { class: "stack" },
     h("h1", {}, "Traé tus datos"),
     h("ol", { class: "steps" },
-      h("li", {}, "Abrí Nutri donde ya lo usás (por ejemplo, en la app de Claude)."),
+      h("li", {}, WEB ? "Abrí Nutri dentro de Claude, donde lo usabas." : "Abrí Nutri donde ya lo usás (por ejemplo, en la app de Claude)."),
       h("li", {}, "Andá a Ajustes → Copia de seguridad, elegí una clave y tocá \"Copiar mis datos\"."),
       h("li", {}, "Volvé acá, pegá el texto abajo y escribí la misma clave.")),
     h("section", { class: "card" }, restorePanel("import", false)),
@@ -641,7 +663,7 @@ function viewPrivacy() {
 function viewTerms() {
   return h("div", { class: "stack" },
     h("h1", {}, "Términos de uso"),
-    h("ol", { class: "stack", style: "gap:8px;padding-left:1.2rem" }, P.TERMS.map((t) => h("li", {}, t))),
+    h("ol", { class: "stack", style: "gap:8px;padding-left:1.2rem" }, P.terms(S.mode).map((t) => h("li", {}, t))),
     h("p", { class: "muted" }, `Versión del ${P.CONSENT_DATE_TEXT}.`),
     backButton());
 }
@@ -955,7 +977,7 @@ function viewMeal() {
       h("div", { class: "photo-row" },
         h("label", { class: "photo-pick", for: "photo-camera" }, S.photo ? "Sacar otra foto" : "Sacar foto", camera),
         h("label", { class: "photo-pick", for: "photo" }, S.photo ? "Elegir otra de la galería" : "Elegir de la galería", gallery)),
-      h("p", { class: "hint", id: "photo-hint" }, "La foto se manda a Claude con tu cuenta para estimar la comida. Nutri no la guarda."),
+      h("p", { class: "hint", id: "photo-hint" }, WEB ? "La foto se manda a Claude (Anthropic) para estimar la comida. Nutri no la guarda." : "La foto se manda a Claude con tu cuenta para estimar la comida. Nutri no la guarda."),
       field("note", "Nota (opcional)", h("textarea", { id: "note", rows: 2, maxlength: 300, "aria-describedby": "note-hint" }, S.photo?.note ?? ""),
         "Ej: tiene aceite, media porción, era la mitad del plato"),
       S.busy
@@ -1720,15 +1742,21 @@ function viewSettings() {
     h("h1", {}, "Ajustes"),
     h("section", { class: "card" },
       h("h2", {}, "Tu cuenta"),
-      h("p", {}, S.accountName ? `Ingresaste con tu cuenta de Claude: ${S.accountName}.` : "Ingresaste con tu cuenta de Claude."),
-      h("p", { class: "muted" }, "Nutri no tiene usuario ni contraseña propios: cada persona entra con su cuenta de Claude y tiene sus datos separados y privados. Para cerrar sesión, salí de Claude.")),
+      WEB
+        ? [h("p", {}, `Entraste con tu correo: ${window.nutriHost.email ?? ""}.`),
+           h("p", { class: "muted" }, "Tus datos se guardan en tu cuenta de Nutri y los ves desde cualquier teléfono o computadora entrando con el mismo correo."),
+           h("button", { type: "button", onclick: () => window.nutriHost.signOut() }, "Cerrar sesión")]
+        : [h("p", {}, S.accountName ? `Ingresaste con tu cuenta de Claude: ${S.accountName}.` : "Ingresaste con tu cuenta de Claude."),
+           h("p", { class: "muted" }, "Nutri no tiene usuario ni contraseña propios: cada persona entra con su cuenta de Claude y tiene sus datos separados y privados. Para cerrar sesión, salí de Claude.")]),
     h("a", { class: "btn primary", href: "#copia" }, "Copia de seguridad"),
     h("a", { class: "btn", href: "#perfil" }, "Editar mis datos"),
     h("a", { class: "btn", href: "#objetivos" }, "Editar mis objetivos"),
     healthCard(),
     h("section", { class: "card" },
       h("h2", {}, "Dónde se guardan tus datos"),
-      S.mode === "account"
+      S.mode === "cloud"
+        ? h("p", {}, "En tu cuenta de Nutri, en una base de datos segura. Los ves desde cualquier dispositivo entrando con tu correo. Nadie más los ve.")
+        : S.mode === "account"
         ? h("p", {}, "En tu cuenta de Claude. Podés usar Nutri desde cualquier dispositivo con tu sesión iniciada. Nadie más los ve.")
         : h("p", {}, "En este dispositivo. Claude no permite guardar en tu cuenta desde esta app, así que tus datos viven en este navegador. Nadie más los ve, pero si borrás los datos del navegador se pierden."),
       S.mode === "device" ? h("p", { class: "muted" }, "Para usar Nutri en otro dispositivo: hacé una copia de seguridad acá y restaurala allá.") : null,
@@ -1755,14 +1783,16 @@ function viewSettings() {
               h("button", { type: "button", onclick: () => { viewSettings.confirm = false; render(); } }, "Cancelar"),
               h("button", { class: "danger", type: "button", onclick: deleteAll }, "Sí, borrar todo")))
         : h("button", { class: "danger", type: "button", onclick: () => { viewSettings.confirm = true; render(); } }, "Borrar todos mis datos")),
-    h("p", { class: "muted", id: "app-version" }, `Nutri versión ${APP_VERSION} · tus datos están ${S.mode === "account" ? "en tu cuenta de Claude" : "en este dispositivo"}.`));
+    h("p", { class: "muted", id: "app-version" }, `Nutri versión ${APP_VERSION} · tus datos están ${S.mode === "cloud" ? "en tu cuenta de Nutri" : S.mode === "account" ? "en tu cuenta de Claude" : "en este dispositivo"}.`));
 }
 
 function viewBackup() {
   const shown = viewBackup.showKey === true;
   return h("div", { class: "stack" },
     h("h1", {}, "Copia de seguridad"),
-    h("p", {}, "Sirve para no perder tus datos y para pasarlos a otro lugar: de la app de Claude al navegador, o a otro teléfono."),
+    h("p", {}, WEB
+      ? "Tus datos ya quedan guardados en tu cuenta. Si querés, guardá además una copia propia."
+      : "Sirve para no perder tus datos y para pasarlos a otro lugar: de la app de Claude al navegador, o a otro teléfono."),
     S.mode === "device" ? h("p", { class: "muted" }, lastBackup() ? `Última copia: ${new Intl.DateTimeFormat("es-AR", { dateStyle: "medium" }).format(new Date(lastBackup()))}.` : "Todavía no hiciste ninguna copia.") : null,
     h("section", { class: "card", "aria-labelledby": "backup-h" },
       h("h2", { id: "backup-h" }, "Copiar mis datos"),
